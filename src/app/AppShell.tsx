@@ -1,4 +1,3 @@
-import './cinema.css';
 import { useEffect, useRef, useState } from "react";
 import { AnalyticsScreen } from "@/modules/analytics/ui/AnalyticsScreen";
 import { House, Map, ScanLine, Ticket, UserRound, X } from "lucide-react";
@@ -245,13 +244,8 @@ export function AppShell() {
     );
   }
 
-  const cinema = activeTab === "home" || activeTab === "map";
-
   return (
-    <div data-cinema={cinema ? activeTab : undefined} className={
-      "min-h-screen flex flex-col w-full mx-auto relative overflow-x-hidden " +
-      (cinema ? "" : "max-w-lg bg-bg-primary text-text-primary sm:border-x sm:border-white/5")
-    }>
+    <div className={'min-h-screen bg-bg-primary text-text-primary flex flex-col w-full mx-auto relative overflow-x-hidden sm:border-x sm:border-white/5 ' + (['home', 'map'].includes(activeTab) ? 'discovery-shell' : 'max-w-lg')}>
       <main ref={mainRef} className="flex-1 overflow-y-auto no-scrollbar pb-28">
         {/*
           Keep regular tabs mounted after their first visit. Several screens fetch

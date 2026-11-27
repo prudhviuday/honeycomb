@@ -3,7 +3,7 @@ import useEmblaCarousel from 'embla-carousel-react';
 import {
   Zap, MapPin, Trophy, Flame, ScanLine, Award, Gift,
   ChevronRight, ChevronDown, Check, Star, Target, X, Ticket, Clapperboard, Clock, Crown,
-  Film, CalendarDays, ShoppingBag, Medal, MapPinned, Gamepad2,
+  Film, CalendarDays, ShoppingBag, Sparkles, Medal, MapPinned, Gamepad2,
 } from 'lucide-react';
 import { useAuth } from '@/application/state/AuthContext';
 import { useCampaign } from '@/application/state/CampaignContext';
@@ -134,7 +134,6 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
     containScroll: false,
     dragFree: false,
     duration: 28,
-    breakpoints: { '(min-width: 768px)': { containScroll: 'keepSnaps' } },
   });
 
   // Depend on stable IDs rather than Supabase object identities. Auth token
@@ -436,15 +435,19 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
   };
 
   return (
-    <div className="cinema-home pb-8 overflow-x-hidden">
+    <div className="discover-home pb-8 animate-fade-in overflow-x-hidden">
       {/* TOP BAR */}
-      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-bg-primary">
-        <div className="cinema-home-header flex items-center gap-3">
+      <header className="sticky top-0 z-40 px-4 pt-3 pb-3 bg-bg-primary/85 backdrop-blur-xl border-b border-white/[0.04]">
+        <div className="flex items-center gap-3">
           <div className="flex-1 min-w-0">
-            <p className="font-display text-xl font-medium leading-none">Honeybadger</p>
-            <p className="text-xs text-text-muted flex items-center gap-1 mt-1">
+            <div className="flex items-baseline gap-1 leading-none">
+              <span className="font-display text-[22px] text-white tracking-wide">HONEY</span>
+              <span className="font-display text-[22px] text-accent tracking-wide">BADGER</span>
+            </div>
+            <p className="text-[11px] text-text-muted flex items-center gap-1 mt-1">
               <MapPin className="w-3 h-3 text-accent" aria-hidden="true" />
               <span className="font-medium text-text-primary">{locationLabel}</span>
+              <ChevronRight className="w-3 h-3 rotate-90" aria-hidden="true" />
             </p>
           </div>
           <button
@@ -460,7 +463,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
               size="sm"
               valueClassName="text-xs text-text-primary"
             />
-            <span className="text-xs text-text-muted">pts</span>
+            <span className="text-[9px] font-semibold uppercase tracking-wide text-amber-100/60">PTS</span>
           </button>
           <button
             type="button"
@@ -486,28 +489,38 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
         </div>
       </header>
 
-      <div className="cinema-home-content space-y-8">
+      <div className="px-4 pt-4 space-y-8">
       {/* MOVIE CAROUSEL */}
       {movies.length > 0 && (
-        <section id="movie-campaigns" className="scroll-mt-4">
+        <section id="movie-campaigns" className="discover-stage scroll-mt-4">
           <div className="flex items-end justify-between px-1 mb-3">
             <div>
-              <h1 className="font-display text-[32px] font-medium leading-tight">Movie hunts</h1>
+              <p className="text-[10px] text-accent uppercase tracking-[0.24em] font-semibold">Now playing</p>
+              <h2 className="font-display text-[28px] text-text-white leading-none mt-1">Movie hunts</h2>
             </div>
-            <span className="text-xs text-text-muted tabular-nums">
-              {campaigns.length} live {campaigns.length === 1 ? 'campaign' : 'campaigns'}
+            <span className="text-[10px] text-white/38 uppercase tracking-[0.16em]">
+              {campaigns.length} live
             </span>
           </div>
 
-          <div className="relative select-none">
+          <div className="discover-feature">
+            <div className="discover-bill">
+              <h3>{movies[safeMovieIndex].movie_title}</h3>
+              <p>{movies[safeMovieIndex].title}</p>
+              {!movies[safeMovieIndex].demo && (
+                <button type="button" onClick={() => activateMovie(safeMovieIndex)}>View campaign <ChevronRight size={16} /></button>
+              )}
+            </div>
+          <div className="relative -mx-4 px-4 select-none">
             <div
               ref={emblaRef}
               className="overflow-hidden"
               style={{ touchAction: 'pan-y pinch-zoom' }}
             >
-              <div className="flex items-stretch gap-4 py-2">
+              <div className="flex items-center gap-4 py-3">
                 {movies.map((movie, index) => {
                   const isCenter = index === movieIndex;
+                  const isVisible = Math.abs(index - movieIndex) <= 2;
 
                   return (
                     <button
@@ -521,26 +534,38 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                         }
                       }}
                       className={
-                        'cinema-poster relative text-left overflow-hidden rounded-2xl ' +
-                        'transition-opacity duration-150 ease-out ' +
+                        'discover-poster relative flex-[0_0_218px] w-[218px] h-[320px] text-left overflow-hidden rounded-[24px] ' +
+                        'transition-[transform,opacity,filter,box-shadow] duration-300 ease-out ' +
                         (isCenter
-                          ? 'opacity-100'
-                          : 'opacity-60 hover:opacity-90')
+                          ? 'z-20 scale-100 opacity-100 shadow-[0_20px_52px_-24px_rgba(0,0,0,0.9)]'
+                          : isVisible
+                            ? 'z-10 scale-[0.88] opacity-55 saturate-[0.65]'
+                            : 'z-0 scale-[0.78] opacity-0 pointer-events-none')
                       }
+                      draggable={false}
                     >
                       <MovieArtwork movie={movie} isCenter={isCenter} />
-                      <div className="absolute top-3 left-3 flex items-center gap-2 px-2 py-1 rounded-md pointer-events-none bg-black/80">
+                      <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-white/12 to-transparent pointer-events-none" />
+                      <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#07070F] via-[#07070F]/55 to-transparent pointer-events-none" />
+                      <div className={
+                        'absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full backdrop-blur-md pointer-events-none ' +
+                        (movie.demo
+                          ? 'bg-black/35'
+                          : movie.movieActive === false
+                            ? 'bg-rose-950/85 border border-rose-400/30'
+                            : 'bg-emerald-950/80 border border-emerald-400/25')
+                      }>
                         <span className={'w-1.5 h-1.5 rounded-full ' +
                           (movie.demo ? 'bg-gold' : movie.movieActive === false ? 'bg-[#FF7474]' : 'bg-[#45D483]')} />
-                        <span className="text-xs text-white/90">
+                        <span className="text-[9px] uppercase tracking-[0.12em] text-white/85">
                           {movie.demo ? 'Demo' : movie.movieActive === false ? 'Movie inactive' : 'Movie active'}
                         </span>
                       </div>
                       <div className="absolute z-20 left-4 right-4 bottom-4 pointer-events-none">
-                        <p className="font-display text-2xl text-white leading-tight line-clamp-2">
+                        <p className="font-display text-[27px] text-white leading-none truncate drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]">
                           {String(movie.movie_title ?? '').trim() || String(movie.title ?? '').trim() || 'Movie'}
                         </p>
-                        <p className="text-xs text-white/85 mt-1 truncate">
+                        <p className="text-[10px] text-white/70 mt-1.5 truncate drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]">
                           {String(movie.title ?? '').trim() || 'Movie Hunt'}
                         </p>
                       </div>
@@ -550,20 +575,21 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
               </div>
             </div>
 
-            <div className="flex items-center justify-center">
+            <div className="flex items-center justify-center gap-1.5 mt-1.5">
               {movies.map((movie, index) => (
                 <button
                   key={movie.id + '-dot'}
                   type="button"
                   aria-label={`Show ${movie.movie_title || 'movie'}`}
                   onClick={() => selectMovie(index)}
-                  aria-current={index === movieIndex ? 'true' : undefined}
-                  className="cinema-carousel-step"
-                >
-                  <span />
-                </button>
+                  className={
+                    'h-1.5 rounded-full transition-all duration-300 ' +
+                    (index === movieIndex ? 'w-5 bg-accent' : 'w-1.5 bg-white/20')
+                  }
+                />
               ))}
             </div>
+          </div>
           </div>
         </section>
       )}
@@ -571,18 +597,19 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
       {/* EXPLORE */}
       <section aria-labelledby="explore-heading">
         <div className="flex items-end justify-between mb-3">
-          <h2 id="explore-heading" className="text-[17px] font-semibold text-text-white ">Explore</h2>
+          <h2 id="explore-heading" className="text-[17px] font-bold text-text-white tracking-tight">Explore</h2>
+          <span className="text-[11px] text-text-subtle">Explore by category</span>
         </div>
-        <div className="grid grid-cols-3 gap-2">
-          <QuickAction icon={Film} label="Movies" onClick={() => scrollToSection('movie-campaigns')} />
-          <QuickAction icon={Target} label="Hunts" onClick={() => onNavigate?.('hunts')} />
-          <QuickAction icon={CalendarDays} label="Events" onClick={() => scrollToSection('featured-hunt')} />
+        <div className="grid grid-cols-3 gap-2.5">
+          <QuickAction imageSrc="movies.jpg" label="Movies" onClick={() => scrollToSection('movie-campaigns')} />
+          <QuickAction imageSrc="hunt.jpg" label="Hunts" onClick={() => onNavigate?.('hunts')} />
+          <QuickAction imageSrc="events.jpg" label="Events" onClick={() => scrollToSection('featured-hunt')} />
         </div>
-        <div className="grid grid-cols-4 gap-2 mt-2">
-          <QuickAction icon={ShoppingBag} label="Malls" onClick={() => scrollToSection('nearby-challenges')} />
-          <QuickAction icon={Gamepad2} label="Activities" onClick={() => scrollToSection('nearby-challenges')} />
-          <QuickAction icon={Gift} label="Rewards" onClick={() => onNavigate?.('rewards')} />
-          <QuickAction icon={Trophy} label="Ranks" onClick={() => openLeaderboard('overall')} />
+        <div className="grid grid-cols-4 gap-2.5 mt-2.5">
+          <QuickAction imageSrc="malls.jpg" label="Malls" compact onClick={() => scrollToSection('nearby-challenges')} />
+          <QuickAction imageSrc="activities.jpg" label="Activities" compact onClick={() => scrollToSection('nearby-challenges')} />
+          <QuickAction imageSrc="rewards.jpg" label="Rewards" compact onClick={() => onNavigate?.('rewards')} />
+          <QuickAction imageSrc="leaderboard.jpg" label="Ranks" compact onClick={() => openLeaderboard('overall')} />
         </div>
       </section>
 
@@ -590,21 +617,21 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
       <section aria-label="Your progress" className="rounded-[20px] bg-bg-secondary border border-white/[0.06] p-4">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <p className="text-xs text-text-muted">Campaign progress</p>
-            <p className="text-base font-medium text-text-white truncate">{displayName}</p>
+            <p className="text-[11px] text-text-muted">Welcome back,</p>
+            <p className="text-base font-bold text-text-white truncate">{displayName}</p>
             <div className="mt-2 flex items-center gap-1.5 min-w-0">
-              <span className="text-xs text-text-subtle shrink-0">Movie</span>
-              <span className="text-xs text-text-muted truncate">{activeCampaign.movie_title || activeCampaign.title}</span>
-              <PointsBadge scope="campaign" points={points} size="xs" className="ml-auto rounded-full border border-orange-300/15 bg-orange-400/[0.06] px-1.5 py-1" valueClassName="text-xs text-text-primary" />
+              <span className="text-[9px] uppercase tracking-wide text-text-subtle shrink-0">This movie</span>
+              <span className="text-[10px] text-text-muted truncate">{activeCampaign.movie_title || activeCampaign.title}</span>
+              <PointsBadge scope="campaign" points={points} size="xs" className="ml-auto rounded-full border border-orange-300/15 bg-orange-400/[0.06] px-1.5 py-1" valueClassName="text-[10px] text-orange-200" />
             </div>
           </div>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white/[0.035] border border-white/[0.08]">
-            <span className="text-xs font-semibold text-gold">{levelName}</span>
-            <span className="text-xs text-gold/60">Level {Math.min(level, LEVEL_NAMES.length)}</span>
+            <span className="text-[11px] font-semibold text-gold">{levelName}</span>
+            <span className="text-[10px] text-gold/60">LV {Math.min(level, LEVEL_NAMES.length)}</span>
           </div>
         </div>
         <div className="mt-4">
-          <div className="flex items-center justify-between text-xs mb-1.5">
+          <div className="flex items-center justify-between text-[11px] mb-1.5">
             <span className="text-text-muted">
               <span className="text-text-primary font-semibold">{challengesToNextReward}</span>{' '}
               {challengesToNextReward === 1 ? 'challenge' : 'challenges'} to next reward
@@ -612,7 +639,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
             <span className="text-text-subtle tabular-nums">{levelProgress}%</span>
           </div>
           <div className="h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
-            <div className="h-full bg-accent rounded-full" style={{ width: levelProgress + '%' }} />
+            <div className="h-full bg-accent rounded-full transition-all duration-700" style={{ width: levelProgress + '%' }} />
           </div>
         </div>
         <div className="grid grid-cols-3 gap-2 mt-4">
@@ -624,7 +651,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
 
       {/* FEATURED HUNT */}
       {nextMission && (
-        <section id="featured-hunt" className="rounded-2xl overflow-hidden bg-bg-secondary border border-white/[0.06] scroll-mt-4">
+        <section id="featured-hunt" className="rounded-[24px] overflow-hidden bg-bg-secondary border border-white/[0.06] scroll-mt-4">
           <div className="relative h-52">
             <div className="absolute inset-0 bg-bg-elevated" />
             {activeCampaign.hero_image_url ? (
@@ -645,10 +672,10 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                 isCenter
               />
             )}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0E0E1A] via-[#0E0E1A]/25 to-transparent" />
             <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/30 backdrop-blur-md">
               <Flame className="w-3.5 h-3.5 text-accent" />
-              <span className="text-xs text-white/90 font-medium">Active hunt</span>
+              <span className="text-[10px] text-white/90 uppercase tracking-[0.18em] font-medium">Active Hunt</span>
             </div>
             <div className="absolute top-3 right-3 px-3 py-1 rounded-full bg-gold text-black font-display text-base tabular-nums">
               {missionDone}/{nextMission.target_count}
@@ -657,7 +684,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
 
           <div className="px-5 pb-5 -mt-5 relative">
             <h2 className="font-display text-[26px] text-text-white leading-tight mb-1 flex items-center gap-2">
-              {nextMission.title}
+              {nextMission.title} <Clapperboard className="w-5 h-5 text-accent" />
             </h2>
             <p className="text-sm text-text-muted line-clamp-2 mb-2">{nextMission.description}</p>
             <p className="text-xs text-text-subtle flex items-center gap-1 mb-4">
@@ -667,7 +694,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
             <div className="flex items-center gap-3 mb-4">
               <div className="flex-1 h-2 bg-white/8 rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-accent rounded-full"
+                  className="h-full bg-accent rounded-full transition-all duration-500"
                   style={{ width: Math.min((missionDone / Math.max(nextMission.target_count, 1)) * 100, 100) + '%' }}
                 />
               </div>
@@ -678,11 +705,11 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
 
             <button
               onClick={() => onNavigate?.('scanner')}
-              className="cinema-primary w-full flex items-center justify-center gap-2"
+              className="w-full py-3.5 bg-accent hover:bg-accent-bright text-white rounded-[14px] font-semibold text-sm flex items-center justify-center gap-2 shadow-[0_10px_30px_-10px_rgba(124, 92, 255,0.6)] active:scale-[0.98] transition-transform"
             >
-              {missionDone ? 'Continue hunt' : 'Start hunt'}
-              <span className="tabular-nums">· +{nextMission.points_reward?.toLocaleString() ?? 0} pts</span>
-              <ScanLine size={18} strokeWidth={1.5} aria-hidden="true" />
+              {missionDone ? 'Continue Hunt' : 'Start Hunt'}
+              <span className="inline-flex items-center gap-1 text-white/70">· <PointsIcon scope="campaign" size="xs" /> +{nextMission.points_reward} pts</span>
+              <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </section>
@@ -700,21 +727,21 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                 <button
                   key={loc.id}
                   onClick={() => onNavigate?.('map')}
-                  className="flex-shrink-0 w-44 text-left bg-bg-secondary border border-white/[0.06] rounded-2xl p-4 transition-transform"
+                  className="flex-shrink-0 w-44 text-left bg-bg-secondary border border-white/[0.06] rounded-[18px] p-4 shadow-[0_12px_30px_-24px_rgba(232,62,140,0.55)] active:scale-[0.97] transition-transform"
                 >
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-white/10 to-white/[0.02] flex items-center justify-center mb-3">
+                  <div className="w-10 h-10 rounded-[13px] bg-gradient-to-br from-white/10 to-white/[0.02] flex items-center justify-center mb-3">
                     <MapPinned className="w-4.5 h-4.5 text-text-primary" />
                   </div>
                   <p className="text-sm font-semibold text-text-primary truncate">{loc.name}</p>
-                  <p className="text-xs text-text-muted truncate mb-3 flex items-center gap-1">
+                  <p className="text-[11px] text-text-muted truncate mb-3 flex items-center gap-1">
                     <MapPin className="w-3 h-3 flex-shrink-0" /> {loc.address}
                   </p>
                   <div className="flex items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-bg-elevated text-xs font-semibold text-text-primary">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-400/[0.08] text-[10px] font-semibold text-orange-200">
                       <PointsIcon scope="campaign" size="xs" /> +{totalPts} pts
                     </span>
                     {km !== null && (
-                      <span className="px-2 py-0.5 rounded-full bg-white/6 text-xs text-text-muted flex items-center gap-1">
+                      <span className="px-2 py-0.5 rounded-full bg-white/6 text-[10px] text-text-muted flex items-center gap-1">
                         <Clock className="w-3 h-3" />
                         {km < 2 ? Math.max(1, Math.round(km * 12)) + ' min' : km.toFixed(1) + ' km'}
                       </span>
@@ -738,11 +765,11 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
         ) : (
           <button
             onClick={() => onNavigate?.('scanner')}
-            className="w-full bg-bg-secondary border border-white/[0.06] rounded-2xl p-4 flex items-center gap-3 text-left transition-transform"
+            className="w-full bg-bg-secondary border border-white/[0.06] rounded-[18px] p-4 flex items-center gap-3 text-left active:scale-[0.99] transition-transform"
           >
             <div className="flex -space-x-2">
               {[Clapperboard, Ticket, Star].map((Icon, i) => (
-                <div key={i} className="w-9 h-9 rounded-lg bg-white/5 flex items-center justify-center shadow-lg">
+                <div key={i} className="w-9 h-9 rounded-[11px] bg-white/5 flex items-center justify-center shadow-lg">
                   <Icon className="w-4 h-4 text-white/45" />
                 </div>
               ))}
@@ -785,10 +812,10 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                   className="leaderboard-preview-row leaderboard-preview-row-you relative flex items-center justify-between gap-3 px-4 py-3"
                 >
                   <div className="min-w-0 flex-1 flex items-center gap-2">
-                    <span className="min-w-0 truncate text-sm font-medium text-text-primary/90">You</span>
+                    <span className="min-w-0 truncate text-sm font-medium text-violet-100/90">You</span>
                     <FanTierBadge points={me.points} size="xs" showLabel className="shrink-0" />
                   </div>
-                  <span className="inline-flex shrink-0 items-center gap-1.5 font-display text-sm font-semibold tabular-nums text-text-primary">
+                  <span className="inline-flex shrink-0 items-center gap-1.5 font-display text-sm font-semibold tabular-nums text-violet-100">
                     <PointsIcon scope="campaign" size="xs" />
                     {me.points.toLocaleString()}
                   </span>
@@ -811,7 +838,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                     className={
                       'w-14 h-14 rounded-full flex items-center justify-center mb-1.5 ' +
                       (earned
-                        ? 'bg-gradient-to-br from-accent/25 to-accent/5 '
+                        ? 'bg-gradient-to-br from-accent/25 to-accent/5 shadow-[0_0_18px_rgba(124, 92, 255,0.22)]'
                         : 'bg-white/5')
                     }
                   >
@@ -821,7 +848,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                       <Award className="w-6 h-6 text-text-subtle" />
                     )}
                   </div>
-                  <p className={'text-xs text-center leading-tight ' + (earned ? 'text-text-primary' : 'text-text-subtle')}>
+                  <p className={'text-[10px] text-center leading-tight ' + (earned ? 'text-text-primary' : 'text-text-subtle')}>
                     {badge.name}
                   </p>
                 </div>
@@ -834,7 +861,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
       {/* RECENT ACTIVITY */}
       {dashboard.scans.length > 0 && (
         <Section title="Recent activity">
-          <div className="bg-bg-secondary border border-white/[0.06] rounded-2xl px-4 py-1.5">
+          <div className="bg-bg-secondary border border-white/[0.06] rounded-[18px] px-4 py-1.5">
             {dashboard.scans.slice(0, 4).map((scan) => {
               const source = dashboard.interactionSources.find((s) => s.id === scan.interaction_source_id);
               return (
@@ -842,7 +869,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                   <ScanLine className="w-4 h-4 text-accent flex-shrink-0" />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-text-primary truncate">{source?.name ?? 'QR Scan'}</p>
-                    <p className="text-xs text-text-subtle">
+                    <p className="text-[11px] text-text-subtle">
                       {new Date(scan.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
                     </p>
                   </div>
@@ -857,7 +884,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
       <div className="flex items-baseline justify-center gap-0.5 pt-2">
         <span className="font-display text-xs text-white/20">HONEY</span>
         <span className="font-display text-xs text-accent">BADGER</span>
-        <span className="text-xs text-white/20 ml-1">Media</span>
+        <span className="text-[9px] text-white/20 uppercase tracking-[0.2em] ml-1">Media</span>
       </div>
 
       </div>
@@ -880,21 +907,24 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
             role="dialog"
             aria-modal="true"
             aria-label="Honeycomb leaderboard"
-            className="absolute inset-x-0 bottom-0 mx-auto max-w-lg max-h-[92dvh] rounded-t-2xl border border-white/10 bg-bg-secondary flex flex-col overflow-hidden"
+            className="absolute inset-x-0 bottom-0 max-h-[92dvh] rounded-t-[28px] border border-white/10 bg-[#0B0B14] shadow-[0_-18px_60px_rgba(0,0,0,0.55)] animate-slide-up flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <header className="relative shrink-0 px-5 pt-3 pb-4 border-b border-white/[0.07]">
+              <div className="pointer-events-none absolute -top-24 -right-10 h-56 w-56 rounded-full bg-amber-400/10 blur-3xl animate-aurora" />
+              <div className="pointer-events-none absolute top-12 -left-12 h-40 w-40 rounded-full bg-violet-500/10 blur-3xl" />
               <div className="relative">
                 <div className="w-10 h-1 bg-white/15 rounded-full mx-auto mb-4" />
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="leaderboard-trophy-wrap relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-amber-300/25 bg-bg-elevated ">
+                    <div className="leaderboard-trophy-wrap relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-amber-300/25 bg-gradient-to-br from-amber-300/20 via-amber-500/10 to-violet-500/15 shadow-[0_0_30px_rgba(245,190,75,0.12)]">
                       <Trophy className="h-6 w-6 text-amber-200" />
+                      <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-amber-200 shadow-[0_0_12px_rgba(253,224,71,0.85)]" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-amber-200/75">Honeycomb rankings</p>
-                      <h2 className="font-display text-[26px] leading-tight text-white">Leaderboard</h2>
-                      <p className="mt-0.5 text-xs text-white/45">Every scan brings you closer to the crown.</p>
+                      <p className="text-[9px] font-bold uppercase tracking-[0.25em] text-amber-200/75">Honeycomb rankings</p>
+                      <h2 className="font-display text-[26px] leading-tight tracking-wide text-white">Leaderboard</h2>
+                      <p className="mt-0.5 text-[11px] text-white/45">Every scan brings you closer to the crown.</p>
                     </div>
                   </div>
                   <button
@@ -911,8 +941,8 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                   <button
                     type="button"
                     onClick={() => { setLeaderboardMode('overall'); setLeaderboardPickerOpen(false); }}
-                    className={'flex h-10 items-center justify-center gap-2 rounded-xl text-xs font-semibold ' + (leaderboardMode === 'overall'
-                      ? 'bg-bg-elevated text-gold ring-1 ring-white/15'
+                    className={'flex h-10 items-center justify-center gap-2 rounded-xl text-xs font-bold transition-all ' + (leaderboardMode === 'overall'
+                      ? 'bg-gradient-to-r from-amber-300/20 to-amber-500/10 text-amber-100 shadow-inner shadow-amber-100/5 ring-1 ring-amber-300/20'
                       : 'text-white/45 hover:text-white/80')}
                   >
                     <Zap className="h-3.5 w-3.5" /> Overall
@@ -920,8 +950,8 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                   <button
                     type="button"
                     onClick={() => setLeaderboardMode('movie')}
-                    className={'flex h-10 items-center justify-center gap-2 rounded-xl text-xs font-semibold ' + (leaderboardMode === 'movie'
-                      ? 'bg-bg-elevated text-gold ring-1 ring-white/15'
+                    className={'flex h-10 items-center justify-center gap-2 rounded-xl text-xs font-bold transition-all ' + (leaderboardMode === 'movie'
+                      ? 'bg-gradient-to-r from-violet-400/20 to-violet-500/10 text-violet-100 shadow-inner shadow-violet-100/5 ring-1 ring-violet-300/20'
                       : 'text-white/45 hover:text-white/80')}
                   >
                     <Film className="h-3.5 w-3.5" /> By movie
@@ -944,7 +974,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-white/40">Movie leaderboard</p>
+                        <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-white/40">Movie leaderboard</p>
                         <p className="mt-0.5 truncate text-sm font-semibold text-white">
                           {selectedLeaderboardCampaign?.movie_title || selectedLeaderboardCampaign?.title || 'Select a movie'}
                         </p>
@@ -952,7 +982,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                       <ChevronDown className={'h-4 w-4 shrink-0 text-white/45 transition-transform ' + (leaderboardPickerOpen ? 'rotate-180' : '')} />
                     </button>
                     {leaderboardPickerOpen && (
-                      <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-[80] max-h-56 overflow-y-auto rounded-2xl border border-white/10 bg-[#171522] p-1.5 ">
+                      <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-[80] max-h-56 overflow-y-auto rounded-2xl border border-white/10 bg-[#171522] p-1.5 shadow-[0_18px_45px_rgba(0,0,0,0.72)] animate-scale-in">
                         {leaderboardCampaignOptions.length === 0 ? (
                           <p className="px-3 py-4 text-xs text-white/45">No movie campaigns available.</p>
                         ) : leaderboardCampaignOptions.map((campaign) => {
@@ -973,7 +1003,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                               </div>
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-xs font-semibold text-white/90">{campaign.movie_title || campaign.title}</span>
-                                <span className="mt-0.5 block truncate text-xs text-white/40">{campaign.title}</span>
+                                <span className="mt-0.5 block truncate text-[10px] text-white/40">{campaign.title}</span>
                               </span>
                               {isSelected && <Check className="h-4 w-4 shrink-0 text-amber-200" />}
                             </button>
@@ -989,15 +1019,15 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(env(safe-area-inset-bottom),24px)] pt-4 no-scrollbar">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-xs font-semibold text-white/35">
+                  <p className="text-[9px] font-bold uppercase tracking-[0.22em] text-white/35">
                     {leaderboardMode === 'overall' ? 'All movies · All campaigns' : (selectedLeaderboardCampaign?.movie_title || selectedLeaderboardCampaign?.title || 'Movie campaign')}
                   </p>
                   <p className="mt-0.5 text-xs text-white/55">
                     {leaderboardMode === 'overall' ? 'Your net points combined across every movie.' : 'Compete with fans hunting this movie.'}
                   </p>
                 </div>
-                <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.035] px-2.5 py-1.5 text-xs font-semibold text-white/45">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 " />
+                <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.035] px-2.5 py-1.5 text-[9px] font-semibold uppercase tracking-wide text-white/45">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]" />
                   Top fans
                 </span>
               </div>
@@ -1010,14 +1040,14 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                   {[0, 1, 2, 3].map((item) => <div key={item} className="h-[62px] rounded-2xl shimmer" />)}
                 </div>
               ) : leaderboardError ? (
-                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] px-5 py-8 text-center ">
+                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] px-5 py-8 text-center animate-scale-in">
                   <Trophy className="mx-auto h-7 w-7 text-white/25" />
                   <p className="mt-3 text-sm font-semibold text-white/80">The rankings didn’t load</p>
                   <p className="mt-1 text-xs text-white/40">Try again to refresh the leaderboard.</p>
-                  <button type="button" onClick={() => setLeaderboardReload((value) => value + 1)} className="mt-4 rounded-xl bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/15">Try again</button>
+                  <button type="button" onClick={() => setLeaderboardReload((value) => value + 1)} className="mt-4 rounded-xl bg-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/15">Try again</button>
                 </div>
               ) : leaderboardEntries.length === 0 ? (
-                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] px-5 py-9 text-center ">
+                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] px-5 py-9 text-center animate-scale-in">
                   <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-200/15 bg-amber-200/[0.06]">
                     <Trophy className="h-6 w-6 text-amber-100/60" />
                   </div>
@@ -1034,14 +1064,14 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                       const champion = entry.rank === 1;
                       const isMe = entry.user_id === user?.id;
                       const podiumStyle = champion
-                        ? 'leaderboard-champion relative z-10 border-amber-200/25 bg-bg-elevated '
+                        ? 'leaderboard-champion relative z-10 border-amber-200/25 bg-gradient-to-b from-amber-200/[0.13] via-amber-400/[0.06] to-white/[0.025] shadow-[0_10px_35px_rgba(245,190,75,0.08)]'
                         : entry.rank === 2
-                          ? 'mt-5 border-slate-200/15 bg-bg-elevated'
-                          : 'mt-7 border-orange-300/15 bg-bg-elevated';
+                          ? 'mt-5 border-slate-200/15 bg-gradient-to-b from-slate-100/[0.07] to-white/[0.025]'
+                          : 'mt-7 border-orange-300/15 bg-gradient-to-b from-orange-300/[0.07] to-white/[0.02]';
                       return (
-                        <div key={entry.user_id} className={'min-w-0 rounded-2xl border px-2 py-3 text-center ' + podiumStyle}>
+                        <div key={entry.user_id} className={'min-w-0 rounded-2xl border px-1.5 pb-3 pt-3 text-center ' + podiumStyle + ' animate-rise-in'} style={{ animationDelay: `${index * 90}ms` }}>
                           <div className="relative mx-auto mb-2 w-fit">
-                            <div className={'relative flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border-2 bg-[#151521] text-sm font-semibold text-white ' + (champion ? 'border-amber-200/70 ' : entry.rank === 2 ? 'border-slate-200/45' : 'border-orange-300/40')}>
+                            <div className={'relative flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border-2 bg-[#151521] text-sm font-bold text-white ' + (champion ? 'border-amber-200/70 shadow-[0_0_18px_rgba(245,190,75,0.25)]' : entry.rank === 2 ? 'border-slate-200/45' : 'border-orange-300/40')}>
                               {entry.avatar_url ? (
                                 <img src={entry.avatar_url} alt="" className="h-full w-full object-cover" />
                               ) : (
@@ -1049,14 +1079,14 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                               )}
                             </div>
                             {champion ? (
-                              <Crown className="absolute -top-4 left-1/2 h-5 w-5 -translate-x-1/2 text-amber-200 " fill="currentColor" />
+                              <Crown className="absolute -top-4 left-1/2 h-5 w-5 -translate-x-1/2 text-amber-200 drop-shadow-[0_0_8px_rgba(245,190,75,0.5)]" fill="currentColor" />
                             ) : (
-                              <span className={'absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border text-xs font-semibold ' + (entry.rank === 2 ? 'border-slate-200/30 bg-slate-200/15 text-slate-100' : 'border-orange-300/25 bg-orange-300/10 text-orange-100')}>{entry.rank}</span>
+                              <span className={'absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border text-[9px] font-black ' + (entry.rank === 2 ? 'border-slate-200/30 bg-slate-200/15 text-slate-100' : 'border-orange-300/25 bg-orange-300/10 text-orange-100')}>{entry.rank}</span>
                             )}
                           </div>
-                          <p className={'truncate text-xs font-semibold ' + (isMe ? 'text-amber-100' : 'text-white/85')}>{isMe ? 'You' : entry.display_name || 'Movie Explorer'}</p>
-                          <p className="mt-0.5 text-xs text-white/35">#{entry.rank} {champion ? '· Champion' : '· Top fan'}</p>
-                          <span className={'mt-2 inline-flex max-w-full items-center justify-center gap-1 rounded-full px-1.5 py-1 font-display text-xs tabular-nums ' + (champion ? 'bg-amber-200/10 text-amber-100' : 'bg-white/[0.04] text-white/75')}>
+                          <p className={'truncate text-[10px] font-bold ' + (isMe ? 'text-amber-100' : 'text-white/85')}>{isMe ? 'You' : entry.display_name || 'Movie Explorer'}</p>
+                          <p className="mt-0.5 text-[9px] text-white/35">#{entry.rank} {champion ? '· Champion' : '· Top fan'}</p>
+                          <span className={'mt-2 inline-flex max-w-full items-center justify-center gap-1 rounded-full px-1.5 py-1 font-display text-[11px] tabular-nums ' + (champion ? 'bg-amber-200/10 text-amber-100' : 'bg-white/[0.04] text-white/75')}>
                             <PointsIcon scope={boardScope} size="xs" />{entry.points.toLocaleString()}
                           </span>
                         </div>
@@ -1065,21 +1095,21 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                   </div>
 
                   {boardCurrentUser && boardCurrentUser.rank > 3 && (
-                    <div className="mb-4 flex items-center gap-3 rounded-2xl border border-white/10 bg-bg-elevated px-3 py-3 ">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-300/10 text-sm font-semibold text-text-primary">#{boardCurrentUser.rank}</div>
+                    <div className="mb-4 flex items-center gap-3 rounded-2xl border border-violet-300/20 bg-gradient-to-r from-violet-400/[0.12] to-violet-400/[0.035] px-3 py-3 shadow-[0_8px_24px_rgba(124,92,255,0.08)] animate-scale-in">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-300/10 text-sm font-black text-violet-100">#{boardCurrentUser.rank}</div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-text-primary/65">Your current position</p>
+                        <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-violet-100/65">Your current position</p>
                         <p className="truncate text-xs font-semibold text-white">{boardCurrentUser.display_name || 'You'}</p>
                       </div>
-                      <span className="inline-flex shrink-0 items-center gap-1.5 font-display text-sm text-text-primary tabular-nums"><PointsIcon scope={boardScope} size="xs" />{boardCurrentUser.points.toLocaleString()}</span>
+                      <span className="inline-flex shrink-0 items-center gap-1.5 font-display text-sm text-violet-100 tabular-nums"><PointsIcon scope={boardScope} size="xs" />{boardCurrentUser.points.toLocaleString()}</span>
                     </div>
                   )}
 
                   {boardRemainingEntries.length > 0 && (
                     <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.018] px-3">
                       <div className="flex items-center justify-between border-b border-white/[0.06] py-3">
-                        <p className="text-xs font-semibold text-white/50">The leaderboard</p>
-                        <span className="text-xs tabular-nums text-white/30">{boardRemainingEntries.length} {boardRemainingEntries.length === 1 ? 'player' : 'players'}</span>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-white/50">The leaderboard</p>
+                        <span className="text-[10px] tabular-nums text-white/30">{boardRemainingEntries.length} {boardRemainingEntries.length === 1 ? 'player' : 'players'}</span>
                       </div>
                       {boardRemainingEntries.map((entry, index) => (
                         <LeaderboardListRow
@@ -1092,7 +1122,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                       ))}
                     </div>
                   )}
-                  <p className="pt-4 text-center text-xs text-white/20">Play fair · Earn your place · Keep hunting</p>
+                  <p className="pt-4 text-center text-[9px] uppercase tracking-[0.18em] text-white/20">Play fair · Earn your place · Keep hunting</p>
                 </div>
               )}
             </div>
@@ -1118,28 +1148,63 @@ function StatChip({
     <button
       type="button"
       onClick={onClick}
-      className="flex items-center gap-2.5 rounded-[14px] bg-bg-surface border border-white/[0.04] px-2.5 py-2.5 transition-transform hover:bg-bg-elevated"
+      className="flex items-center gap-2.5 rounded-[14px] bg-bg-surface border border-white/[0.04] px-2.5 py-2.5 active:scale-[0.97] transition-transform hover:bg-bg-elevated"
     >
       <span className="w-8 h-8 rounded-[10px] bg-white/[0.05] flex items-center justify-center flex-shrink-0">
         <Icon className="w-4 h-4 text-text-primary" aria-hidden="true" />
       </span>
       <span className="text-left leading-none min-w-0">
-        <span className="block text-sm font-semibold text-text-white tabular-nums">{value}</span>
-        <span className="block text-xs text-text-subtle mt-1">{label}</span>
+        <span className="block text-sm font-bold text-text-white tabular-nums">{value}</span>
+        <span className="block text-[10px] text-text-subtle mt-1">{label}</span>
       </span>
     </button>
   );
 }
 
-function QuickAction({ icon: Icon, label, onClick }: {
-  icon: typeof Film;
+function QuickAction({
+  imageSrc,
+  label,
+  compact = false,
+  onClick,
+}: {
+  imageSrc: string;
   label: string;
+  compact?: boolean;
   onClick: () => void;
 }) {
   return (
-    <button type="button" onClick={onClick} className="cinema-shortcut">
-      <Icon size={18} strokeWidth={1.5} aria-hidden="true" />
-      {label}
+    <button
+      type="button"
+      onClick={onClick}
+      className={
+        'group relative overflow-hidden rounded-[16px] bg-bg-surface border border-white/[0.06] text-left active:scale-[0.97] transition-transform ' +
+        (compact ? 'aspect-[4/5]' : 'aspect-[3/4]')
+      }
+    >
+      <img
+        src={`${import.meta.env.BASE_URL}categories/${imageSrc}`}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        loading="lazy"
+        className={
+          'absolute inset-0 w-full h-full object-cover transition-transform duration-500 ' +
+          // The Movies artwork has a thin white edge in the source image.
+          // Crop it slightly at rest, while keeping a subtle extra hover zoom.
+          (imageSrc === 'movies.jpg'
+            ? 'scale-[1.08] group-hover:scale-[1.13]'
+            : 'group-hover:scale-105')
+        }
+      />
+      <span className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent" />
+      <span
+        className={
+          'absolute left-2.5 right-2.5 bottom-2.5 font-semibold text-white leading-tight ' +
+          (compact ? 'text-[11px]' : 'text-[13px]')
+        }
+      >
+        {label}
+      </span>
     </button>
   );
 }
@@ -1198,7 +1263,7 @@ function PosterArtwork({ movie, isCenter }: { movie: MovieCardData; isCenter: bo
         <>
           <div className="absolute w-56 h-56 border-[18px] border-cyan-300/10 rounded-full -right-20 top-4" />
           <div className="absolute left-[-8%] top-[26%] w-[120%] h-24 bg-gradient-to-r from-transparent via-blue-400/20 to-transparent rotate-[22deg] blur-sm" />
-          <div className="absolute right-[15%] top-[44%] w-3 h-16 bg-orange-300/60 rotate-[26deg] " />
+          <div className="absolute right-[15%] top-[44%] w-3 h-16 bg-orange-300/60 rotate-[26deg] shadow-[0_0_18px_rgba(255,156,84,0.6)]" />
         </>
       )}
       {theme.shape === 'default' && (
@@ -1218,7 +1283,7 @@ function PosterArtwork({ movie, isCenter }: { movie: MovieCardData; isCenter: bo
       </svg>
 
       <div className="absolute left-4 right-4 bottom-16">
-        <div className="text-xs font-semibold" style={{ color: theme.accent }}>
+        <div className="text-[9px] uppercase tracking-[0.22em] font-semibold" style={{ color: theme.accent }}>
           Honeycomb Original
         </div>
         <div className={'font-display text-white leading-[0.9] mt-1 ' + (isCenter ? 'text-[33px]' : 'text-[24px]')}>
@@ -1266,7 +1331,7 @@ function MovieArtwork({ movie, isCenter }: { movie: MovieCardData; isCenter: boo
           <PosterArtwork movie={{ ...movie, movie_title: displayTitle }} isCenter={isCenter} />
         </div>
       )}
-      <div className="absolute inset-0 z-10 bg-gradient-to-t from-black/95 via-black/10 to-transparent pointer-events-none" />
+      <div className="absolute inset-0 z-10 bg-gradient-to-t from-[#07070F]/95 via-[#07070F]/5 to-transparent pointer-events-none" />
     </div>
   );
 }
@@ -1282,11 +1347,11 @@ function CollectionTile({ item }: { item: CollectionItem }) {
   const { icon: Icon, tone } = collectionStyle[item.kind];
   return (
     <div className="flex-shrink-0 w-24 bg-bg-secondary border border-white/[0.06] rounded-[16px] p-2.5">
-      <div className={'h-16 rounded-lg bg-gradient-to-br flex items-center justify-center mb-2 ' + tone}>
+      <div className={'h-16 rounded-[11px] bg-gradient-to-br flex items-center justify-center mb-2 ' + tone}>
         <Icon className="w-7 h-7" />
       </div>
-      <p className="text-xs font-medium text-text-primary truncate">{item.label}</p>
-      <p className="text-xs text-text-subtle truncate">{item.sub}</p>
+      <p className="text-[11px] font-medium text-text-primary truncate">{item.label}</p>
+      <p className="text-[9px] text-text-subtle uppercase tracking-wide truncate">{item.sub}</p>
     </div>
   );
 }
@@ -1307,14 +1372,14 @@ function LeaderboardListRow({
     <div
       className={'leaderboard-row-reveal flex items-center gap-3 border-b border-white/[0.055] py-3 last:border-b-0 ' + (isMe ? 'rounded-xl bg-violet-300/[0.06] px-2' : '')}
     >
-      <span className={'w-6 shrink-0 text-center font-display text-sm tabular-nums ' + (entry.rank === 1 ? 'text-amber-200' : entry.rank === 2 ? 'text-slate-200' : entry.rank === 3 ? 'text-text-primary' : 'text-white/35')}>
+      <span className={'w-6 shrink-0 text-center font-display text-sm tabular-nums ' + (entry.rank === 1 ? 'text-amber-200' : entry.rank === 2 ? 'text-slate-200' : entry.rank === 3 ? 'text-orange-200' : 'text-white/35')}>
         {entry.rank}
       </span>
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/[0.045] text-xs font-semibold text-white/70">
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/[0.045] text-xs font-bold text-white/70">
         {entry.avatar_url ? <img src={entry.avatar_url} alt="" className="h-full w-full object-cover" /> : (entry.display_name || 'H').trim().charAt(0).toUpperCase() || 'H'}
       </div>
       <div className="min-w-0 flex-1">
-        <p className={'truncate text-xs font-semibold ' + (isMe ? 'text-text-primary' : 'text-white/85')}>{playerName}</p>
+        <p className={'truncate text-xs font-semibold ' + (isMe ? 'text-violet-100' : 'text-white/85')}>{playerName}</p>
         <div className="mt-1"><FanTierBadge points={entry.points} size="sm" showLabel /></div>
       </div>
       <span className="inline-flex shrink-0 items-center gap-1.5 font-display text-sm tabular-nums text-white/80">
@@ -1347,12 +1412,12 @@ function Section({ title, onMore, children }: { title: string; onMore?: () => vo
   return (
     <section className="pt-1">
       <div className="flex items-center justify-between mb-3 px-1">
-        <h3 className="font-display text-[22px] text-text-primary ">{title}</h3>
+        <h3 className="font-display text-[22px] text-text-primary tracking-wide">{title}</h3>
         {onMore && (
           <button
             type="button"
             onClick={onMore}
-            className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-text-muted transition-transform"
+            className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-text-muted active:scale-95 transition-transform"
           >
             <ChevronRight className="w-4 h-4" />
           </button>

@@ -1324,3 +1324,28 @@ input:focus-visible, textarea:focus-visible { caret-color: #A38BFF; }
     transition: none !important;
   }
 }
+
+/* Campaign discovery */
+.discovery-shell { max-width: 76rem; }
+.discover-home > header { background: #151021; }
+.discover-home > div.space-y-8 { max-width: 68rem; margin-inline: auto; }
+.discover-stage { padding: 20px; border-radius: 24px; background: linear-gradient(118deg,#432242,#2a1635 46%,#191422); }
+.discover-stage h2 { font-size: 30px; }
+.discover-stage .text-accent { color: #ffb3ca; }
+.discover-feature { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.3fr); align-items: center; gap: 16px; }
+.discover-feature > div.relative { min-width: 0; padding: 0; margin: 0; }
+.discover-bill h3 { font: 600 clamp(32px,6vw,84px)/1.02 Oswald,sans-serif; overflow-wrap: anywhere; }
+.discover-bill p { color: #ead3df; margin: 12px 0 20px; font-size: 14px; }
+.discover-bill button { display: inline-flex; align-items: center; gap: 4px; padding: 12px; color: #251120; background: #ffb1c5; border-radius: 10px; font-size: 13px; font-weight: 700; }
+.discover-feature .discover-poster { flex-basis: clamp(124px,32vw,240px); width: clamp(124px,32vw,240px); height: auto; aspect-ratio: 2 / 3; border-radius: 12px; }
+.discover-poster > div.absolute.bottom-4 { display: none; }
+.discover-home section[aria-labelledby="explore-heading"] button { aspect-ratio: 1.15; }
+.promotion-map > div.absolute.top-0 { max-width: 420px; }
+.promotion-map .glass-strong { background: #201628f5; border: 1px solid #68435e; }
+.promotion-map > div.absolute.bottom-24 { max-width: 390px; }
+@media(min-width:768px) {
+  .discover-stage { padding: 28px 36px; }
+  .discover-home > div.space-y-8 { padding: 24px 32px; }
+  .discover-home > header > div { max-width: 64rem; margin-inline: auto; }
+  .discover-home section[aria-labelledby="explore-heading"] button { aspect-ratio: 2.7; }
+}

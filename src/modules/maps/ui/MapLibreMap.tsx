@@ -23,7 +23,6 @@ interface Props {
   onMarkerClick: (feature: MapFeature) => void;
   onMapClick: () => void;
   recenterVersion?: number;
-  cinemaStyle?: boolean;
   fitActivity?: boolean;
   fitFeatures?: boolean;
   heatIntensityScale?: number;
@@ -193,7 +192,6 @@ function addHeatmapLayers(
   campaignHeatmap: HeatmapPoint[],
   heatIntensityScale: number,
   zoomFalloffSpeed: number,
-  cinemaStyle: boolean,
 ) {
   if (!map.getSource(GENERAL_HEAT_SOURCE)) {
     map.addSource(GENERAL_HEAT_SOURCE, {
@@ -271,13 +269,7 @@ function addHeatmapLayers(
             18,
             0.76,
           ],
-          "heatmap-color": cinemaStyle ? [
-            "interpolate", ["linear"], ["heatmap-density"],
-            0, "rgba(255,113,46,0)",
-            0.22, "rgba(187,69,20,0.21)",
-            0.55, "rgba(223,97,36,0.48)",
-            1, "rgba(245,139,67,0.72)",
-          ] : [
+          "heatmap-color": [
             "interpolate",
             ["linear"],
             ["heatmap-density"],
@@ -345,14 +337,7 @@ function addHeatmapLayers(
             98,
           ],
           "heatmap-opacity": 0.78,
-          "heatmap-color": cinemaStyle ? [
-            "interpolate", ["linear"], ["heatmap-density"],
-            0, "rgba(255,117,51,0)",
-            0.22, "rgba(222,86,30,0.16)",
-            0.5, "rgba(248,117,51,0.52)",
-            0.75, "rgba(255,157,74,0.76)",
-            1, "rgba(255,211,140,0.92)",
-          ] : [
+          "heatmap-color": [
             "interpolate",
             ["linear"],
             ["heatmap-density"],
@@ -414,7 +399,6 @@ export function MapLibreMap({
   onMarkerClick,
   onMapClick,
   recenterVersion = 0,
-  cinemaStyle = false,
   fitActivity = false,
   fitFeatures = false,
   heatIntensityScale = 1,
@@ -461,6 +445,8 @@ export function MapLibreMap({
     mapRef.current = map;
 
     const addActivityLayers = () => {
+      // Keep the normal map intact; the neon effect is produced by luminous
+      // point halos drawn over the map, not by recoloring the road network.
       add3DBuildings(map);
       addHeatmapLayers(
         map,
@@ -468,7 +454,6 @@ export function MapLibreMap({
         campaignHeatmap,
         heatIntensityScale,
         zoomFalloffSpeed,
-        cinemaStyle,
       );
       applyHeatmapControls(map, heatIntensityScale, zoomFalloffSpeed, heatRadiusScale, heatZoomRadiusGrowth);
     };
@@ -565,10 +550,9 @@ export function MapLibreMap({
               center: [feature.location.longitude, feature.location.latitude],
               zoom: Math.max(map.getZoom(), 14),
               pitch: 55,
-              duration: cinemaStyle && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600,
+              duration: 600,
             });
           },
-          cinemaStyle ? feature.location.name : undefined,
         ),
       );
     };
@@ -578,7 +562,7 @@ export function MapLibreMap({
       map.off("load", addMarkers);
       markers.forEach((marker) => marker.remove());
     };
-  }, [features, cinemaStyle]);
+  }, [features]);
 
   useEffect(() => {
     const map = mapRef.current;

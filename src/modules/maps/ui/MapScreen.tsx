@@ -150,15 +150,14 @@ export function MapScreen({ onNavigate }: Props) {
     : null;
 
   return (
-    <div className="relative cinema-map h-[100dvh] overflow-hidden">
+    <div className="promotion-map relative h-screen pb-20 overflow-hidden">
       <MapLibreMap
-        cinemaStyle
+        fitFeatures={!userLoc && !q}
         features={visibleFeatures}
         activityScans={activityScans}
         generalHeatmap={generalHeatmap}
         campaignHeatmap={campaignHeatmap}
         userLocation={userLoc}
-        fitFeatures={!userLoc && !q}
         recenterVersion={recenterVersion}
         onMarkerClick={handleMarkerClick}
         onMapClick={handleMapClick}
@@ -168,19 +167,18 @@ export function MapScreen({ onNavigate }: Props) {
         heatZoomRadiusGrowth={heatZoomRadiusGrowth}
       />
 
-      <div className="cinema-map-tools absolute z-10 pointer-events-none space-y-2">
-        <div className="cinema-map-panel rounded-xl px-3 py-2 pointer-events-auto">
+      <div className="absolute top-0 left-0 right-0 p-4 z-10 pointer-events-none space-y-2">
+        <div className="glass-strong hairline rounded-[14px] px-3 py-2 pointer-events-auto shadow-lg shadow-black/40">
           <button
             type="button"
             onClick={() => setMoviePickerOpen((open) => !open)}
-            aria-expanded={moviePickerOpen}
-            className="w-full min-h-11 flex items-center gap-3 text-left"
+            className="w-full flex items-center gap-3 text-left"
           >
-            <div className="w-8 h-8 rounded-lg bg-bg-elevated flex items-center justify-center flex-shrink-0">
+            <div className="w-8 h-8 rounded-[9px] bg-accent/15 flex items-center justify-center flex-shrink-0">
               <Film className="w-4 h-4 text-gold" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs text-text-muted ">Campaign</p>
+              <p className="text-[9px] text-text-muted uppercase tracking-[0.18em]">Movie campaign</p>
               <p className="text-sm text-text-primary font-medium truncate">
                 {selectedCampaign?.movie_title || selectedCampaign?.title || 'Select a movie'}
               </p>
@@ -203,7 +201,7 @@ export function MapScreen({ onNavigate }: Props) {
                       setMoviePickerOpen(false);
                       setQuery('');
                     }}
-                    className={`w-full flex items-center gap-3 rounded-lg px-2 py-2 text-left ${isSelected ? 'bg-gold/10' : 'hover:bg-white/5'}`}
+                    className={`w-full flex items-center gap-3 rounded-[10px] px-2.5 py-2.5 text-left ${isSelected ? 'bg-gold/10' : 'hover:bg-white/5'}`}
                   >
                     <div className={`w-8 h-8 rounded-full overflow-hidden flex-shrink-0 ${isSelected ? 'ring-1 ring-gold/50' : ''}`}>
                       {campaign.hero_image_url ? (
@@ -214,7 +212,7 @@ export function MapScreen({ onNavigate }: Props) {
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs text-text-primary truncate">{campaign.movie_title || campaign.title}</p>
-                      <p className="text-xs text-text-subtle truncate">{campaign.title}</p>
+                      <p className="text-[10px] text-text-subtle truncate">{campaign.title}</p>
                     </div>
                     {isSelected && <Check className="w-3.5 h-3.5 text-gold flex-shrink-0" />}
                   </button>
@@ -224,42 +222,40 @@ export function MapScreen({ onNavigate }: Props) {
           )}
         </div>
 
-        <div className="cinema-map-panel rounded-lg h-12 px-3 flex items-center gap-2 pointer-events-auto">
+        <div className="glass-strong hairline rounded-full h-11 pl-4 pr-2 flex items-center gap-2.5 pointer-events-auto shadow-lg shadow-black/40">
           <Search className="w-4 h-4 text-text-muted flex-shrink-0" />
           <input
-            type="search"
-            aria-label="Search locations"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search locations"
             className="flex-1 min-w-0 bg-transparent text-sm text-text-primary placeholder:text-text-subtle outline-none"
           />
           {query ? (
-            <button type="button" aria-label="Clear search" onClick={() => setQuery('')} className="w-9 h-9 rounded-lg flex items-center justify-center text-text-muted">
+            <button onClick={() => setQuery('')} className="w-7 h-7 rounded-full flex items-center justify-center text-text-muted">
               <X className="w-4 h-4" />
             </button>
           ) : (
-            <span className="text-xs text-text-muted px-2 whitespace-nowrap">{scannedCount}/{features.length} explored</span>
+            <span className="text-[10px] text-text-muted px-2 whitespace-nowrap">{scannedCount}/{features.length} explored</span>
           )}
         </div>
 
-        <div>
+        <div className="pointer-events-auto">
           <button
             type="button"
             onClick={() => setHeatControlsOpen((open) => !open)}
             aria-expanded={heatControlsOpen}
-            className="pointer-events-auto flex min-h-11 items-center gap-2 rounded-lg cinema-map-panel px-3 text-xs"
+            className="ml-auto flex items-center gap-2 rounded-full glass-strong hairline px-3 py-2 text-[11px] text-text-primary shadow-lg shadow-black/30"
           >
-            <span className="inline-block w-2 h-2 rounded-full bg-gold" />
-            Heatmap settings
+            <span className="inline-block w-2 h-2 rounded-full bg-fuchsia-400 shadow-[0_0_8px_rgba(217,70,239,0.9)]" />
+            Activity heatmap
             <ChevronDown className={`w-3.5 h-3.5 text-text-muted transition-transform ${heatControlsOpen ? 'rotate-180' : ''}`} />
           </button>
 
           {heatControlsOpen && (
-            <div className="pointer-events-auto mt-2 cinema-map-panel rounded-xl p-3 space-y-3">
+            <div className="mt-2 glass-strong hairline rounded-[14px] p-3 shadow-xl shadow-black/40 space-y-3">
               <div>
                 <div className="flex items-center justify-between gap-3 mb-1">
-                  <label htmlFor="heat-intensity-scale" className="text-xs text-text-muted ">Intensity</label>
+                  <label htmlFor="heat-intensity-scale" className="text-[10px] text-text-muted uppercase tracking-wide">Overall intensity</label>
                   <span className="text-xs text-text-primary font-semibold tabular-nums">{heatIntensityScale.toFixed(2)}</span>
                 </div>
                 <input
@@ -270,14 +266,14 @@ export function MapScreen({ onNavigate }: Props) {
                   step="0.01"
                   value={heatIntensityScale}
                   onChange={(event) => setHeatIntensityScale(Number(event.target.value))}
-                  className="w-full accent-gold"
+                  className="w-full accent-fuchsia-400"
                 />
-                <div className="flex justify-between text-xs text-text-subtle"><span>Off (0)</span><span>Full intensity (1)</span></div>
+                <div className="flex justify-between text-[9px] text-text-subtle"><span>Off (0)</span><span>Full intensity (1)</span></div>
               </div>
 
               <div>
                 <div className="flex items-center justify-between gap-3 mb-1">
-                  <label htmlFor="heat-zoom-falloff" className="text-xs text-text-muted ">Fade when zooming out</label>
+                  <label htmlFor="heat-zoom-falloff" className="text-[10px] text-text-muted uppercase tracking-wide">Zoom-out falloff speed</label>
                   <span className="text-xs text-text-primary font-semibold tabular-nums">{zoomFalloffSpeed.toFixed(2)}</span>
                 </div>
                 <input
@@ -290,12 +286,12 @@ export function MapScreen({ onNavigate }: Props) {
                   onChange={(event) => setZoomFalloffSpeed(Number(event.target.value))}
                   className="w-full accent-cyan-400"
                 />
-                <div className="flex justify-between text-xs text-text-subtle"><span>Gentle (0)</span><span>Fast fade (1)</span></div>
+                <div className="flex justify-between text-[9px] text-text-subtle"><span>Gentle (0)</span><span>Fast fade (1)</span></div>
               </div>
 
               <div>
                 <div className="flex items-center justify-between gap-3 mb-1">
-                  <label htmlFor="heat-radius-scale" className="text-xs text-text-muted ">Point radius</label>
+                  <label htmlFor="heat-radius-scale" className="text-[10px] text-text-muted uppercase tracking-wide">Heat point radius</label>
                   <span className="text-xs text-text-primary font-semibold tabular-nums">{(0.2 + heatRadiusScale * 2.8).toFixed(2)}×</span>
                 </div>
                 <input
@@ -308,12 +304,12 @@ export function MapScreen({ onNavigate }: Props) {
                   onChange={(event) => setHeatRadiusScale(Number(event.target.value))}
                   className="w-full accent-orange-400"
                 />
-                <div className="flex justify-between text-xs text-text-subtle"><span>Compact (0.2×)</span><span>Wide (3×)</span></div>
+                <div className="flex justify-between text-[9px] text-text-subtle"><span>Compact (0.2×)</span><span>Wide (3×)</span></div>
               </div>
 
               <div>
                 <div className="flex items-center justify-between gap-3 mb-1">
-                  <label htmlFor="heat-zoom-radius-growth" className="text-xs text-text-muted ">Radius growth on zoom out</label>
+                  <label htmlFor="heat-zoom-radius-growth" className="text-[10px] text-text-muted uppercase tracking-wide">Radius growth when zooming out</label>
                   <span className="text-xs text-text-primary font-semibold tabular-nums">{heatZoomRadiusGrowth.toFixed(2)}</span>
                 </div>
                 <input
@@ -324,77 +320,80 @@ export function MapScreen({ onNavigate }: Props) {
                   step="0.01"
                   value={heatZoomRadiusGrowth}
                   onChange={(event) => setHeatZoomRadiusGrowth(Number(event.target.value))}
-                  className="w-full accent-gold"
+                  className="w-full accent-fuchsia-400"
                 />
-                <div className="flex justify-between text-xs text-text-subtle"><span>Same radius at all zooms</span><span>Much larger at country zoom</span></div>
+                <div className="flex justify-between text-[9px] text-text-subtle"><span>Same radius at all zooms</span><span>Much larger at country zoom</span></div>
               </div>
 
               <div className="flex items-center justify-between border-t border-white/10 pt-2">
-                <p className="text-xs text-text-subtle">Live preview · street-level neon colors unchanged</p>
+                <p className="text-[9px] text-text-subtle">Live preview · street-level neon colors unchanged</p>
                 <button
                   type="button"
                   onClick={() => { setHeatIntensityScale(1); setZoomFalloffSpeed(1 / 3); setHeatRadiusScale(2 / 7); setHeatZoomRadiusGrowth(0.5); }}
-                  className="min-h-9 px-2 text-xs text-text-primary hover:underline"
+                  className="text-[10px] text-cyan-300 hover:text-cyan-200"
                 >Reset</button>
               </div>
             </div>
           )}
         </div>
-        {!panelOpen && nearbyCount > 0 && (
-          <div className="cinema-map-panel rounded-lg px-3 py-2 flex w-fit items-center gap-2">
-            <Target className="w-3.5 h-3.5 text-gold flex-shrink-0" />
-            <p className="text-xs text-text-primary"><span className="text-gold font-medium">{nearbyCount}</span> {nearbyCount === 1 ? 'mission' : 'missions'} nearby</p>
-          </div>
-        )}
       </div>
 
-      <button type="button" aria-label="Center on my location" onClick={recenter} className="cinema-map-recenter absolute z-10 w-11 h-11 cinema-map-panel rounded-lg flex items-center justify-center">
+      {!panelOpen && nearbyCount > 0 && (
+        <div className="absolute bottom-44 left-4 right-4 z-10 pointer-events-none">
+          <div className="glass rounded-[10px] px-3 py-2 flex items-center gap-2 animate-fade-in">
+            <Target className="w-3.5 h-3.5 text-gold flex-shrink-0" />
+            <p className="text-[11px] text-text-primary"><span className="text-gold font-medium">{nearbyCount}</span> {nearbyCount === 1 ? 'mission' : 'missions'} nearby</p>
+          </div>
+        </div>
+      )}
+
+      <button onClick={recenter} className="absolute right-4 bottom-44 z-10 w-10 h-10 glass-strong hairline rounded-full flex items-center justify-center active:scale-90 transition-transform">
         <Navigation className="w-4 h-4 text-gold" />
       </button>
 
       {!panelOpen && (
-        <div className="cinema-map-legend absolute z-10 pointer-events-none">
-          <div className="cinema-map-panel rounded-xl px-4 py-3 flex items-center justify-between pointer-events-auto">
+        <div className="absolute bottom-24 left-4 right-4 z-10 pointer-events-none">
+          <div className="glass-strong rounded-[12px] px-4 py-3 flex items-center justify-between pointer-events-auto">
             <div>
-              <p className="text-xs text-text-muted">{features.length} locations</p>
+              <p className="text-[10px] text-text-muted uppercase tracking-wide">{features.length} locations</p>
               <p className="text-sm text-text-primary font-medium">{scannedCount} explored</p>
             </div>
             <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-gold" /><span className="text-xs text-text-muted">Available</span>
-              <div className="w-2 h-2 rounded-full bg-emerald-500 ml-1.5" /><span className="text-xs text-text-muted">Done</span>
+              <div className="w-2 h-2 rounded-full bg-gold" /><span className="text-[10px] text-text-muted">Available</span>
+              <div className="w-2 h-2 rounded-full bg-emerald-500 ml-1.5" /><span className="text-[10px] text-text-muted">Done</span>
             </div>
           </div>
         </div>
       )}
 
       {panelOpen && selected && (
-        <div className="absolute inset-0 z-50" onClick={() => setPanelOpen(false)}>
-          <div className="absolute inset-0 bg-black/60" />
-          <div className="cinema-map-detail cinema-map-panel absolute rounded-t-2xl max-h-[72%] overflow-y-auto no-scrollbar" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 max-w-lg mx-auto" onClick={() => setPanelOpen(false)}>
+          <div className="absolute inset-0 bg-black/40 animate-fade-in" />
+          <div className="absolute bottom-0 left-0 right-0 bg-bg-secondary rounded-t-[16px] hairline-t animate-slide-up max-h-[72%] overflow-y-auto no-scrollbar" onClick={(e) => e.stopPropagation()}>
             <div className="sticky top-0 bg-bg-secondary pt-3 pb-2 z-10"><div className="w-10 h-1 bg-white/15 rounded-full mx-auto" /></div>
             <div className="px-5 pb-6">
               <div className="flex items-start justify-between mb-4">
                 <div className="flex-1">
-                  <p className="text-xs text-gold mb-1.5">{selected.category === 'activation' && 'Movie campaign'}{selected.category === 'reward' && 'Reward location'}{selected.category === 'mission' && 'Mission'}{selected.category === 'venue' && 'Venue'}</p>
+                  <p className="text-[10px] text-gold uppercase tracking-[0.2em] mb-1.5">{selected.category === 'activation' && 'Movie Campaign'}{selected.category === 'reward' && 'Reward Location'}{selected.category === 'mission' && 'Mission'}{selected.category === 'venue' && 'Venue'}</p>
                   <h3 className="font-display text-xl text-text-primary leading-tight">{selected.location.name}</h3>
                   <p className="text-xs text-text-muted mt-1">{selected.location.address}</p>
                 </div>
-                <button type="button" aria-label="Close location" onClick={() => setPanelOpen(false)} className="text-text-muted hover:text-text-primary w-11 h-11 grid place-items-center"><X className="w-5 h-5" /></button>
+                <button onClick={() => setPanelOpen(false)} className="text-text-subtle hover:text-text-primary mt-1"><X className="w-5 h-5" /></button>
               </div>
-              {selectedDist !== null && <div className="flex items-center gap-2 mb-4 text-text-subtle"><Navigation className="w-3.5 h-3.5" /><span className="text-xs">{formatDistance(selectedDist)}</span></div>}
+              {selectedDist !== null && <div className="flex items-center gap-2 mb-4 text-text-subtle"><Navigation className="w-3.5 h-3.5" /><span className="text-[11px]">{formatDistance(selectedDist)}</span></div>}
               <div className="mb-5">
                 {selected.isScanned ? (
                   <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20">
                     <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span className="text-xs text-emerald-400 font-medium">Mission completed</span>
-                    <span className="inline-flex items-center gap-1 text-xs text-emerald-400 font-semibold">
+                    <span className="text-[11px] text-emerald-400 font-medium">Mission completed</span>
+                    <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400 font-semibold">
                       <PointsIcon scope="campaign" size="xs" /> +{selected.totalPoints} pts
                     </span>
                   </div>
                 ) : (
                   <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-full bg-gold/10 border border-gold/20">
-                    <span className="text-xs text-gold font-medium">Mission available</span>
-                    <span className="inline-flex items-center gap-1 text-xs text-gold font-semibold">
+                    <span className="text-[11px] text-gold font-medium">Mission available</span>
+                    <span className="inline-flex items-center gap-1 text-[11px] text-gold font-semibold">
                       <PointsIcon scope="campaign" size="xs" /> +{selected.totalPoints} pts
                     </span>
                   </div>
@@ -402,14 +401,14 @@ export function MapScreen({ onNavigate }: Props) {
               </div>
               {selected.sources.length > 0 && (
                 <div className="space-y-px mb-5">
-                  <p className="text-xs text-text-subtle mb-3">Scan points</p>
+                  <p className="text-[10px] text-text-subtle uppercase tracking-[0.2em] mb-3">Scan Points</p>
                   {selected.sources.map((src) => {
                     const isScanned = selected.isScanned && src.location_id === selected.location.id;
-                    return <div key={src.id} className="flex items-center justify-between py-3 hairline-b last:border-b-0"><div className="flex items-center gap-3"><div className={`w-8 h-8 rounded-full flex items-center justify-center ${isScanned ? 'bg-emerald-500/15' : 'bg-gold/10'}`}>{isScanned ? <Check className="w-4 h-4 text-emerald-400" /> : <MapPin className="w-4 h-4 text-gold" />}</div><div><p className="text-sm text-text-primary">{src.name}</p><p className="text-xs text-text-subtle capitalize">{src.source_type}</p></div></div><span className="inline-flex items-center gap-1 font-display text-base text-gold"><PointsIcon scope="campaign" size="xs" />+{src.points}</span></div>;
+                    return <div key={src.id} className="flex items-center justify-between py-3 hairline-b last:border-b-0"><div className="flex items-center gap-3"><div className={`w-8 h-8 rounded-full flex items-center justify-center ${isScanned ? 'bg-emerald-500/15' : 'bg-gold/10'}`}>{isScanned ? <Check className="w-4 h-4 text-emerald-400" /> : <MapPin className="w-4 h-4 text-gold" />}</div><div><p className="text-sm text-text-primary">{src.name}</p><p className="text-[11px] text-text-subtle capitalize">{src.source_type}</p></div></div><span className="inline-flex items-center gap-1 font-display text-base text-gold"><PointsIcon scope="campaign" size="xs" />+{src.points}</span></div>;
                   })}
                 </div>
               )}
-              <button onClick={() => { setPanelOpen(false); onNavigate?.('scanner'); }} className="cinema-primary w-full flex items-center justify-center gap-2">{selected.isScanned ? 'Already scanned' : 'Scan here'}{!selected.isScanned && <ScanLine className="w-4 h-4" />}</button>
+              <button onClick={() => { setPanelOpen(false); onNavigate?.('scanner'); }} className="w-full py-3.5 bg-accent text-white font-semibold text-sm rounded-[10px] active:scale-[0.98] transition-transform flex items-center justify-center gap-2">{selected.isScanned ? 'Already Scanned' : 'Scan Here'}{!selected.isScanned && <ScanLine className="w-4 h-4" />}</button>
             </div>
           </div>
         </div>
