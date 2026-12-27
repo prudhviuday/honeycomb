@@ -32,7 +32,7 @@ import {
   buildPublicQrUrl,
   buildQrImageUrl,
 } from '@/modules/qr/logic/qrLogic';
-import { getOrCreateFriendInviteQr, recordQrLandingEvent } from '@/modules/qr/api/publicQrApi';
+import { getEngagedReferralCounts, getOrCreateFriendInviteQr, joinMovieFromInvite, recordQrLandingEvent } from '@/modules/qr/api/publicQrApi';
 import { buildMapFeatures } from '@/modules/maps/logic/mapData';
 import { MapLibreMap } from '@/modules/maps/ui/MapLibreMap';
 import type { ReferralCode, Referral, Campaign, ActivityEvent, PointTransaction } from '@/types';
@@ -105,6 +105,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
   const [loading, setLoading] = useState(true);
   const [referral, setReferral] = useState<ReferralCode | null>(null);
   const [referrals, setReferrals] = useState<Referral[]>([]);
+  const [engagedReferrals, setEngagedReferrals] = useState<{ joined: number; qualified: number } | null>(null);
   const [inviteUrl, setInviteUrl] = useState('');
   const [copied, setCopied] = useState(false);
   const [joined, setJoined] = useState(false);
@@ -116,6 +117,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
   const loadMovie = async () => {
     setLoading(true);
     setCampaignPoints(0);
+    setEngagedReferrals(null);
     setCampaignPointsLoading(Boolean(user));
 
     try {
@@ -139,6 +141,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
 
         const existingCampaignUser = await getCampaignUser(result.campaign.id, user.id);
         const campaignUser = existingCampaignUser
+          ?? (qrCode ? await joinMovieFromInvite(result.campaign.id, qrCode) : null)
           ?? await ensureCampaignUser(result.campaign.id, user.id);
         setJoined(Boolean(campaignUser));
         setCampaignPoints(campaignUser.points ?? 0);
@@ -180,8 +183,9 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
           }
 
           try {
-            const existingReferrals = await getReferrals(result.campaign.id, user.id);
-            setReferrals(existingReferrals);
+            const progress = await getEngagedReferralCounts(result.campaign.id);
+            setEngagedReferrals(progress);
+            setReferrals(progress ? [] : await getReferrals(result.campaign.id, user.id));
           } catch {
             setReferrals([]);
           }
@@ -284,7 +288,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
   const safeTrailerUrl = isSafeHttpUrl(trailerUrl) ? trailerUrl : '';
   const trailerEmbedUrl = safeTrailerUrl ? buildTrailerEmbedUrl(safeTrailerUrl) : null;
   const trailerIsVideoFile = safeTrailerUrl ? isDirectVideoFile(safeTrailerUrl) : false;
-  const completedReferrals = referrals.filter((item) =>
+  const completedReferrals = engagedReferrals?.qualified ?? referrals.filter((item) =>
     item.status === 'completed' || item.status === 'rewarded',
   ).length;
 
@@ -310,7 +314,8 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
     }
 
     try {
-      const membership = await ensureCampaignUser(campaign.id, user.id);
+      const membership = (qrCode ? await joinMovieFromInvite(campaign.id, qrCode) : null)
+        ?? await ensureCampaignUser(campaign.id, user.id);
       setCampaignPoints(membership.points ?? 0);
       setCampaignPointsLoading(false);
       setJoined(true);
@@ -724,6 +729,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
                     <p className="text-xs text-text-muted mt-1">
                       qualified friends
                     </p>
+                    {engagedReferrals && <p className="text-xs text-text-muted mt-1">{engagedReferrals.joined} joined through your invite</p>}
                     <div className="mt-4 space-y-2">
                       <button
                         type="button"
@@ -796,7 +802,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
             <div className="rounded-[16px] bg-gold/10 border border-gold/15 px-4 py-3 flex items-center gap-3">
               <Zap className="w-4 h-4 text-gold flex-shrink-0" />
               <p className="text-xs text-gold/90">
-                You arrived through a friend's invite. Join this campaign to become a qualified referral.
+                You arrived through a friend's invite. Join this campaign and complete a campaign task to qualify.
               </p>
             </div>
           )}

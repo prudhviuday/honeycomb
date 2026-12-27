@@ -7,9 +7,12 @@ import { summarizeHunt } from '@/modules/hunts/logic/huntLogic';
 import { registerActivity } from '@/modules/analytics/api/analyticsApi';
 import { PointsBadge, PointsIcon } from '@/components/points/PointsIndicator';
 import type { Tab } from '@/app/AppShell';
+import type { Campaign } from '@/types';
+import { MovieActivityPanel } from './MovieActivityPanel';
 
 interface Props {
   onNavigate?: (tab: Tab) => void;
+  onOpenMovie?: (campaign: Campaign) => void;
 }
 
 const missionIcons: Record<string, typeof Target> = {
@@ -34,13 +37,14 @@ function missionUi(component: string | undefined, config: Record<string, unknown
   return { ...renderer, label: typeof config?.button_label === 'string' ? config.button_label : renderer.label };
 }
 
-export function HuntsScreen({ onNavigate }: Props) {
+export function HuntsScreen({ onNavigate, onOpenMovie }: Props) {
   const { user } = useAuth();
   const { activeCampaign, campaignUser, loading: campaignsLoading } = useCampaign();
   const [dashboard, setDashboard] = useState<CampaignDashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
+  const [openTask, setOpenTask] = useState<{ id: string; campaignId: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -145,7 +149,11 @@ export function HuntsScreen({ onNavigate }: Props) {
           const currentProgress = progress?.progress ?? 0;
           const pct = Math.min((currentProgress / mission.target_count) * 100, 100);
           const Icon = missionIcons[mission.icon_name] ?? Target;
+          const interactive = mission.ui_component === 'trailer_watch' || mission.ui_component === 'movie_quiz';
+          const invite = mission.ui_component === 'engaged_referral';
           const action = missionUi(mission.ui_component, mission.ui_config);
+          const actionLabel = interactive ? (mission.ui_component === 'trailer_watch' ? 'Watch trailer' : 'Take the quiz')
+            : invite ? 'Invite friends' : action.label;
 
           return (
             <div
@@ -154,7 +162,10 @@ export function HuntsScreen({ onNavigate }: Props) {
                 isCompleted ? 'bg-bg-surface/45 border border-emerald-400/10' : 'bg-gradient-to-br from-bg-surface to-[#0D0D10] border border-white/8'
               }`}
               onClick={() => {
-                if (!isCompleted) action.run(mission.ui_config, onNavigate);
+                if (isCompleted) return;
+                if (interactive) setOpenTask({ id: mission.id, campaignId: activeCampaign.id });
+                else if (invite) onOpenMovie?.(activeCampaign);
+                else action.run(mission.ui_config, onNavigate);
               }}
             >
               <div className="p-4">
@@ -206,7 +217,7 @@ export function HuntsScreen({ onNavigate }: Props) {
                   </span>
                   {!isCompleted && (
                     <span className="flex items-center gap-1 text-[10px] text-text-muted">
-                      {action.label}
+                    {actionLabel}
                       {action.external ? <ExternalLink className="w-3.5 h-3.5" /> : <ChevronRight className="w-4 h-4 text-text-subtle" />}
                     </span>
                   )}
@@ -218,6 +229,12 @@ export function HuntsScreen({ onNavigate }: Props) {
       </div>
 
       {/* CTA — go scan */}
+      {openTask?.campaignId === activeCampaign.id && (
+        <MovieActivityPanel key={openTask.id} taskId={openTask.id} onClose={completed => {
+          setOpenTask(null);
+          if (completed) setRetryCount(count => count + 1);
+        }} />
+      )}
       {completedMissions < totalMissions && (
         <button
           onClick={() => onNavigate?.('scanner')}

@@ -50,7 +50,7 @@ async function migration(name) {
   return readFile(new URL("../supabase/migrations/" + name, import.meta.url), "utf8");
 }
 
-test("exact scan evidence can advance multiple tasks and can be retried without a second award", async () => {
+test("campaign scan, quiz, trailer and referral rewards use distinct verified evidence and safe retries", async () => {
   const { PGlite } = await import("@electric-sql/pglite");
   const db = new PGlite();
   try {
@@ -59,12 +59,15 @@ test("exact scan evidence can advance multiple tasks and can be retried without 
       CREATE ROLE authenticated;
       CREATE ROLE service_role;
       CREATE SCHEMA auth;
-      CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT '${userId}'::uuid $$;
+      CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$
+        SELECT coalesce(nullif(current_setting('test.user', true), ''), '${userId}')::uuid
+      $$;
       CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
       CREATE TABLE campaigns (id uuid PRIMARY KEY, active boolean, movie_id uuid);
-      CREATE TABLE movies (id uuid PRIMARY KEY, active boolean);
+      CREATE TABLE movies (id uuid PRIMARY KEY, active boolean, trailer_url text);
       CREATE TABLE campaign_users (id uuid DEFAULT gen_random_uuid(), campaign_id uuid, user_id uuid,
-        status text DEFAULT 'active', points_balance integer DEFAULT 0, last_activity_at timestamptz);
+        status text DEFAULT 'active', points_balance integer DEFAULT 0, last_activity_at timestamptz,
+        UNIQUE (campaign_id,user_id));
       CREATE TABLE qr_codes (id uuid PRIMARY KEY, campaign_id uuid, short_code text, public_code text,
         code_hash text, is_active boolean DEFAULT true, starts_at timestamptz, expires_at timestamptz,
         max_uses integer, use_count integer DEFAULT 0, interaction_source_id uuid, purpose text,
@@ -85,6 +88,7 @@ test("exact scan evidence can advance multiple tasks and can be retried without 
         mission_type text, starts_at timestamptz, ends_at timestamptz, target_value integer DEFAULT 1,
         name text DEFAULT 'QR task', reward_points integer DEFAULT 0, reward_entries integer DEFAULT 0,
         progress_mode text DEFAULT 'event_count', progress_event_type_id smallint);
+      ALTER TABLE missions ADD COLUMN description text;
       CREATE TABLE mission_progress (mission_id uuid, user_id uuid, progress integer, completed boolean,
         completed_at timestamptz, PRIMARY KEY (mission_id, user_id));
       CREATE TABLE activity_event_types (id smallint PRIMARY KEY, code text UNIQUE,
@@ -241,6 +245,77 @@ test("exact scan evidence can advance multiple tasks and can be retried without 
     const booth = (await verifyScan(await scan("VR"), vrSettings)).evidence;
     assert.equal((await record(vrTask, booth)).completed, true);
     assert.equal((await record(vrTask, booth)).duplicate, true);
+
+    // Use the installed predecessor definition to exercise the migration boundary.
+    const predecessor = await migration("20261018190000_numbered_activity_task_engine.sql");
+    await db.exec(predecessor.match(/create or replace function public\.record_qr_landing_event\([\s\S]*?\$function\$;/i)[0]);
+    await db.exec(await migration("20261227160000_verified_campaign_activities.sql"));
+    await db.exec(await migration("20261227170000_campaign_trailer_and_quiz_actions.sql"));
+    const landing = await readFirst("SELECT pg_get_functiondef('public.record_qr_landing_event(text,text,uuid)'::regprocedure) AS definition");
+    assert.doesNotMatch(landing.definition, /referral-qualified:/, "The old join-only reward path is disabled");
+    const [movie, invite, quizTask, trailerTask, referralTask, firstFan, secondFan, thirdFan] =
+      [61, 62, 63, 64, 65, 71, 72, 73].map(uuid);
+    await db.exec(`
+      INSERT INTO movies VALUES ('${movie}', true, 'https://video.example/trailer.mp4');
+      UPDATE campaigns SET movie_id = '${movie}' WHERE id = '${campaignId}';
+      INSERT INTO qr_codes (id,campaign_id,public_code,purpose,inviter_user_id,referral_code)
+      VALUES ('${invite}','${campaignId}','INVITE','friend_invite','${userId}','FRIEND');
+      INSERT INTO missions (id,campaign_id,mission_type,target_value,reward_points,progress_mode,
+        verification_action,progress_event_type_id,verification_config)
+      SELECT t.id,'${campaignId}',e.code,t.target,t.points,t.mode,t.action,e.id,t.config
+      FROM (VALUES
+        ('${quizTask}'::uuid,'quiz_submission_verified',1,10,'event_count','movie_quiz','{}'::jsonb),
+        ('${trailerTask}'::uuid,'trailer_watch_verified',1,12,'event_count','trailer_watch','{"watch_seconds":10}'::jsonb),
+        ('${referralTask}'::uuid,'engaged_referral_verified',3,40,'distinct_entities','engaged_referral','{}'::jsonb)
+      ) AS t(id,event_code,target,points,mode,action,config)
+      JOIN activity_event_types e ON e.code = t.event_code;
+      INSERT INTO campaign_quiz_settings VALUES
+        ('${quizTask}', '[{"prompt":"Pick B","options":["A","B"],"correct_option":1}]', 1, 2);
+    `);
+    const asFan = (id) => db.query("SELECT set_config('test.user',$1,false)", [id]);
+    const join = () => readFirst("SELECT public.join_movie_from_invite($1,'INVITE') AS result", [campaignId]);
+    const counts = async () => (await readFirst("SELECT public.get_engaged_referral_counts($1) AS result", [campaignId])).result;
+    const interact = async (id, action, payload = {}) => (await readFirst(
+      "SELECT public.run_campaign_activity($1,$2,$3::jsonb) AS result", [id, action, JSON.stringify(payload)],
+    )).result;
+    assert.equal((await join()).result, null, "Self-attribution is rejected");
+    for (const fan of [firstFan, secondFan, thirdFan]) {
+      await asFan(fan);
+      assert.equal((await join()).result.user_id, fan);
+      await join();
+    }
+    await asFan(userId);
+    assert.deepEqual(await counts(), { joined: 3, qualified: 0 });
+
+    await asFan(firstFan);
+    const openedQuiz = await interact(quizTask, "open");
+    assert.deepEqual(openedQuiz.questions, [{ prompt: "Pick B", options: ["A", "B"] }]);
+    const wrongAnswer = { answers: [0], attempt_id: uuid(81) };
+    assert.deepEqual(await interact(quizTask, "submit", wrongAnswer), { completed: false, score: 0, attemptsLeft: 1 });
+    assert.equal((await interact(quizTask, "submit", wrongAnswer)).attemptsLeft, 1);
+    const rightAnswer = { answers: [1], attempt_id: uuid(82) };
+    assert.equal((await interact(quizTask, "submit", rightAnswer)).completed, true);
+    assert.equal((await interact(quizTask, "submit", rightAnswer)).completed, true);
+    await asFan(userId);
+    assert.deepEqual(await counts(), { joined: 3, qualified: 1 });
+
+    await asFan(secondFan);
+    assert.equal((await interact(trailerTask, "open")).threshold, 10);
+    await interact(trailerTask, "start");
+    assert.equal((await interact(trailerTask, "tick", { position: 50 })).resync, true);
+    for (const position of [5, 10]) {
+      await db.query("UPDATE campaign_activity_sessions SET last_tick = clock_timestamp() - interval '6 seconds' WHERE task_id = $1 AND user_id = $2", [trailerTask, secondFan]);
+      const checkpoint = await interact(trailerTask, "tick", { position });
+      assert.equal(checkpoint.completed, position === 10);
+    }
+    await asFan(thirdFan);
+    assert.equal((await interact(quizTask, "submit", { answers: [1], attempt_id: uuid(83) })).completed, true);
+    await asFan(userId);
+    assert.deepEqual(await counts(), { joined: 3, qualified: 3 });
+    assert.deepEqual(await readFirst("SELECT progress,completed FROM mission_progress WHERE mission_id = $1 AND user_id = $2",
+      [referralTask, userId]), { progress: 3, completed: true });
+    assert.deepEqual(await readFirst("SELECT count(*)::int AS grants, sum(amount)::int AS points FROM point_transactions WHERE source_id = $1",
+      [referralTask]), { grants: 1, points: 40 });
   } finally {
     await db.close();
   }

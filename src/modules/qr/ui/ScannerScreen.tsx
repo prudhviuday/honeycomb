@@ -6,7 +6,7 @@ import { useAuth } from '@/application/state/AuthContext';
 import { useCampaign } from '@/application/state/CampaignContext';
 import { processScan, type ScanResult } from '@/modules/qr/api/qrApi';
 import { extractQrCodeFromScan, normalizeScanCode } from '@/modules/qr/logic/qrLogic';
-import { resolvePublicQr } from '@/modules/qr/api/publicQrApi';
+import { joinMovieFromInvite, resolvePublicQr } from '@/modules/qr/api/publicQrApi';
 import { getCampaign, ensureCampaignUser } from '@/modules/campaigns/api/campaignsApi';
 import { captureEventLocation, registerActivity } from '@/modules/analytics/api/analyticsApi';
 import { completeConfiguredScanTasks } from '@/application/api/legacyApi';
@@ -218,6 +218,7 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
       code = extractQrCodeFromScan(rawCode);
       const isUrl = /^https?:\/\//i.test(rawCode);
       const isPublicCode = /^[a-f0-9]{32}$/i.test(code);
+      let inviteChecked = false;
 
       // Universal movie QR URLs always resolve their own campaign. Never run
       // a /q/:code scan against whichever movie happens to be selected in Home.
@@ -230,7 +231,10 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
           if (!targetCampaign) {
             throw new Error('The movie for this QR is unavailable.');
           }
-          await ensureCampaignUser(targetCampaignId, user.id);
+          inviteChecked = true;
+          const invitedMembership = resolved.purpose === 'friend_invite'
+            ? await joinMovieFromInvite(targetCampaignId, code) : null;
+          if (!invitedMembership) await ensureCampaignUser(targetCampaignId, user.id);
           await selectCampaign(targetCampaign);
         } else if (isUrl) {
           throw new Error(resolved.message || 'This movie promotion QR is invalid, inactive or expired.');
@@ -242,7 +246,9 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
       }
 
       // Raw legacy short codes still use the currently selected campaign.
-      await ensureCampaignUser(targetCampaignId, user.id);
+      if (!inviteChecked && !await joinMovieFromInvite(targetCampaignId, code)) {
+        await ensureCampaignUser(targetCampaignId, user.id);
+      }
       const res = await processScan(targetCampaignId, user.id, code);
       if (res.scanId) {
         try { res.taskCompletions = await completeConfiguredScanTasks(targetCampaignId, res.scanId); }

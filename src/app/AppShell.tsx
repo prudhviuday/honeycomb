@@ -262,7 +262,7 @@ export function AppShell() {
         )}
         {visitedTabs.includes("hunts") && (
           <div hidden={activeTab !== "hunts"}>
-            <HuntsScreen onNavigate={navigate} />
+            <HuntsScreen onNavigate={navigate} onOpenMovie={openMovie} />
           </div>
         )}
         {activeTab === "scanner" && (
