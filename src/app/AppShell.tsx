@@ -1,20 +1,25 @@
-import { useEffect, useRef, useState } from "react";
-import { AnalyticsScreen } from "@/modules/analytics/ui/AnalyticsScreen";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { House, Map, ScanLine, Ticket, UserRound, X } from "lucide-react";
 import { useAuth } from "@/application/state/AuthContext";
 import { AuthScreen } from "@/modules/auth/ui/AuthScreen";
 import { HomeScreen } from "@/modules/home/ui/HomeScreen";
-import { MapScreen } from "@/modules/maps/ui/MapScreen";
 import { ScannerScreen } from "@/modules/qr/ui/ScannerScreen";
 import { RewardsScreen } from "@/modules/rewards/ui/RewardsScreen";
 import { ProfileScreen } from "@/modules/profile/ui/ProfileScreen";
 import { HuntsScreen } from "@/modules/hunts/ui/HuntsScreen";
-import { MovieDetailScreen } from "@/modules/campaigns/ui/MovieDetailScreen";
 import { getCampaign } from "@/modules/campaigns/api/campaignsApi";
 import { useCampaign } from "@/application/state/CampaignContext";
 import { resolvePublicQr, recordQrLandingEvent } from "@/modules/qr/api/publicQrApi";
 import type { Campaign } from "@/types";
 import { registerActivity } from "@/modules/analytics/api/analyticsApi";
+
+const AnalyticsScreen = lazy(() => import("@/modules/analytics/ui/AnalyticsScreen").then(module => ({ default: module.AnalyticsScreen })));
+
+const MapScreen = lazy(() => import("@/modules/maps/ui/MapScreen").then(module => ({ default: module.MapScreen })));
+
+const MovieDetailScreen = lazy(() => import("@/modules/campaigns/ui/MovieDetailScreen").then(module => ({ default: module.MovieDetailScreen })));
+
+const screenLoading = <p role="status" className="p-6 text-center text-text-muted">Loading…</p>;
 
 export type Tab =
   "home" | "hunts" | "scanner" | "map" | "rewards" | "profile" | "analytics";
@@ -222,12 +227,14 @@ export function AppShell() {
 
   if (publicMovie) {
     return (
+      <Suspense fallback={screenLoading}>
       <MovieDetailScreen
         campaignId={movieRoute.campaignId!}
         referralCode={movieRoute.referralCode}
         qrCode={movieRoute.qrCode}
         onBack={closeMovie}
       />
+      </Suspense>
     );
   }
 
@@ -235,12 +242,14 @@ export function AppShell() {
 
   if (showMovie) {
     return (
+      <Suspense fallback={screenLoading}>
       <MovieDetailScreen
         campaignId={movieRoute.campaignId!}
         referralCode={movieRoute.referralCode}
         qrCode={movieRoute.qrCode}
         onBack={closeMovie}
       />
+      </Suspense>
     );
   }
 
@@ -280,7 +289,7 @@ export function AppShell() {
         )}
         {visitedTabs.includes("map") && (
           <div hidden={activeTab !== "map"}>
-            <MapScreen onNavigate={navigate} />
+            <Suspense fallback={screenLoading}><MapScreen onNavigate={navigate} /></Suspense>
           </div>
         )}
         {visitedTabs.includes("rewards") && (
@@ -298,7 +307,7 @@ export function AppShell() {
         )}
         {visitedTabs.includes("analytics") && (
           <div hidden={activeTab !== "analytics"}>
-            <AnalyticsScreen />
+            <Suspense fallback={screenLoading}><AnalyticsScreen /></Suspense>
           </div>
         )}
       </main>

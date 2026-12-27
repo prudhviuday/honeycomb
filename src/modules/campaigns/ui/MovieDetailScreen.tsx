@@ -654,7 +654,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
                     {activityEvents.slice(0, 5).map((event) => (
                       <div key={event.id} className="flex items-start justify-between gap-3">
                         <span className="text-xs text-text-muted">
-                          {event.event_type.replace(/[_-]+/g, ' ')}
+                          {(event.event_type ?? 'Activity').replace(/[_-]+/g, ' ')}
                         </span>
                         <span className="text-[10px] text-text-subtle whitespace-nowrap">
                           {formatDate(event.created_at)}

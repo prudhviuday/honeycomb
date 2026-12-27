@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { BrowserQRCodeReader } from '@zxing/browser';
 import { ScanLine, Keyboard, X, AlertCircle, Camera, RefreshCw } from 'lucide-react';
 import { PointsIcon } from '@/components/points/PointsIndicator';
 import { useAuth } from '@/application/state/AuthContext';
@@ -8,14 +7,13 @@ import { processScan, type ScanResult } from '@/modules/qr/api/qrApi';
 import { extractQrCodeFromScan, normalizeScanCode } from '@/modules/qr/logic/qrLogic';
 import { joinMovieFromInvite, resolvePublicQr } from '@/modules/qr/api/publicQrApi';
 import { getCampaign, ensureCampaignUser } from '@/modules/campaigns/api/campaignsApi';
-import { captureEventLocation, registerActivity } from '@/modules/analytics/api/analyticsApi';
+import { registerActivity } from '@/modules/analytics/api/analyticsApi';
 import { completeConfiguredScanTasks } from '@/application/api/legacyApi';
 import { getMysteryQrResult, type MysteryQrResult } from '@/modules/rewards/api/mysteryQrApi';
 import { MysteryPrizeReveal } from '@/modules/rewards/ui/MysteryPrizeReveal';
 
 interface Props {
   onScanComplete: (campaignId?: string) => void;
-  initialCode?: string | null;
 }
 
 function stopVideoStream(video: HTMLVideoElement | null) {
@@ -28,13 +26,13 @@ function stopVideoStream(video: HTMLVideoElement | null) {
   }
 }
 
-export function ScannerScreen({ onScanComplete, initialCode }: Props) {
+export function ScannerScreen({ onScanComplete }: Props) {
   const { user } = useAuth();
   const { activeCampaign, refreshCampaignUser, refreshOverallPoints, selectCampaign } = useCampaign();
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const controlsRef = useRef<{ stop: () => void } | null>(null);
-  const readerRef = useRef<BrowserQRCodeReader | null>(null);
+  const scanHandler = useRef<(value: string) => Promise<void>>();
   const scanHandledRef = useRef(false);
 
   const [showManual, setShowManual] = useState(false);
@@ -57,13 +55,6 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
     }
     controlsRef.current = null;
 
-    try {
-      readerRef.current?.reset();
-    } catch {
-      // Continue releasing the camera stream regardless of decoder state.
-    }
-    readerRef.current = null;
-
     stopVideoStream(videoRef.current);
     setCameraReady(false);
   };
@@ -71,7 +62,6 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
   useEffect(() => {
     let cancelled = false;
     let cameraVideo: HTMLVideoElement | null = null;
-    let effectReader: BrowserQRCodeReader | null = null;
     let effectControls: { stop: () => void } | null = null;
 
     const startCamera = async () => {
@@ -91,9 +81,9 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
       cameraVideo = video;
 
       try {
+        const { BrowserQRCodeReader } = await import('@zxing/browser');
+        if (cancelled) return;
         const reader = new BrowserQRCodeReader();
-        effectReader = reader;
-        readerRef.current = reader;
 
         const controls = await reader.decodeFromConstraints(
           {
@@ -105,34 +95,27 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
             },
           },
           video,
-          (decoded, scanError) => {
+          (decoded, _error, decoderControls) => {
             if (cancelled || scanHandledRef.current) return;
 
             if (decoded) {
               scanHandledRef.current = true;
-              controlsRef.current?.stop();
+              try { decoderControls.stop(); }
+              catch { /* The stream may already be stopped. */ }
+              stopVideoStream(video);
               controlsRef.current = null;
-              handleScan(decoded.getText());
+              void scanHandler.current?.(decoded.getText());
               return;
             }
-
-            // ZXing reports normal "not decoded yet" attempts continuously.
-            // Only surface real camera errors through the promise catch below.
-            void scanError;
           }
         );
 
         effectControls = controls;
-        if (cancelled) {
+        if (cancelled || scanHandledRef.current) {
           try {
             controls.stop();
           } catch {
             // The decoder may already have stopped during unmount.
-          }
-          try {
-            reader.reset();
-          } catch {
-            // Still release any media tracks below.
           }
           stopVideoStream(video);
           return;
@@ -142,11 +125,6 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
         setCameraReady(true);
       } catch (err) {
         if (cancelled) {
-          try {
-            effectReader?.reset();
-          } catch {
-            // The screen has already gone away; still release any acquired tracks.
-          }
           stopVideoStream(video);
           return;
         }
@@ -184,13 +162,6 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
       }
       if (controlsRef.current === effectControls) controlsRef.current = null;
 
-      try {
-        effectReader?.reset();
-      } catch {
-        // Ignore decoder cleanup errors so camera tracks still get released.
-      }
-      if (readerRef.current === effectReader) readerRef.current = null;
-
       // Use the video element captured by this effect. The React ref may already
       // point elsewhere by the time an async camera start settles after unmount.
       stopVideoStream(cameraVideo);
@@ -208,9 +179,6 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
     setError('');
     setResult(null);
     setMystery(null);
-
-    // QR scans request a one-shot location fix. Denial does not block a scan.
-    const locationMetadata = await captureEventLocation('required');
 
     let targetCampaignId = activeCampaign?.id ?? null;
     let targetCampaign = activeCampaign;
@@ -254,19 +222,19 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
         await ensureCampaignUser(targetCampaignId, user.id);
       }
       const res = await processScan(targetCampaignId, user.id, code);
-      const mysteryResult = res.scanId ? await getMysteryQrResult(res.scanId).catch((problem: unknown) => {
-        console.warn('[Mystery QR] Could not load the scan result:', problem);
-        return null;
-      }) : null;
+      const scanId = res.scanId;
+      const [mysteryResult, taskCompletions] = scanId ? await Promise.all([
+        getMysteryQrResult(scanId).catch((problem: unknown) => {
+          console.warn('[Mystery QR] Could not load the scan result:', problem);
+          return null;
+        }),
+        completeConfiguredScanTasks(targetCampaignId, scanId).catch((problem: unknown) => {
+          console.warn('[Tasks] Could not verify scan-based task progress:', problem);
+          return [];
+        }),
+      ]) : [null, []];
       setMystery(mysteryResult);
-      if (res.scanId) {
-        try { res.taskCompletions = await completeConfiguredScanTasks(targetCampaignId, res.scanId); }
-        catch (taskError) {
-          // process_scan already committed; an optional verifier outage must not
-          // turn an accepted scan into a scan failure.
-          console.warn('[Tasks] Could not verify scan-based task progress:', taskError);
-        }
-      }
+      res.taskCompletions = taskCompletions;
 
       void registerActivity({
         eventType: res.success ? 'qr_scan_succeeded' : 'qr_scan_rejected',
@@ -274,11 +242,10 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
         sourceModule: 'qr',
         entityType: 'qr_scan',
         metadata: {
-          ...locationMetadata,
           scan_result: res.success ? 'success' : 'rejected',
           scan_message: res.message,
         },
-        locationMode: 'none',
+        locationMode: 'required',
       });
 
       // Re-scanning the same physical QR is not a reward error. It is a route
@@ -320,11 +287,10 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
         sourceModule: 'qr',
         entityType: 'qr_scan',
         metadata: {
-          ...locationMetadata,
           scan_result: 'failed',
           error: err instanceof Error ? err.message : 'Scan failed',
         },
-        locationMode: 'none',
+        locationMode: 'required',
       });
       setError(err instanceof Error ? err.message : 'Scan failed. Please try again.');
       scanHandledRef.current = false;
@@ -332,6 +298,8 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
       setLoading(false);
     }
   };
+
+  useEffect(() => { scanHandler.current = handleScan; });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
