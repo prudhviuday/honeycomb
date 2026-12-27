@@ -1307,6 +1307,8 @@ export interface ScanResult {
   campaignId: string;
   /** One-time bonus awarded only on the user's first accepted scan for a movie campaign. */
   movieEntryBonus?: number;
+  /** The accepted scan ID, also returned when retrying an already accepted code. */
+  scanId?: string | null;
 }
 
 export async function processScan(
@@ -1341,7 +1343,7 @@ export async function processScan(
 }
 
 /** Dispatch configured accepted-scan tasks after process_scan has committed. */
-export async function completeConfiguredScanTasks(campaignId: string): Promise<void> {
+export async function completeConfiguredScanTasks(campaignId: string, scanId: string): Promise<void> {
   const { data: tasks, error } = await supabase.from("missions").select("id")
     .eq("campaign_id", campaignId).eq("is_active", true).eq("verification_action", "recorded_qr_scan");
   if (error) {
@@ -1349,7 +1351,7 @@ export async function completeConfiguredScanTasks(campaignId: string): Promise<v
     console.warn("[Tasks] Could not load scan-verifiable tasks:", error.message); return;
   }
   for (const task of tasks ?? []) {
-    const { data, error: invokeError } = await supabase.functions.invoke("complete-task", { body: { task_id: task.id } });
+    const { data, error: invokeError } = await supabase.functions.invoke("complete-task", { body: { task_id: task.id, scan_id: scanId } });
     if (invokeError) console.warn("[Tasks] Verification request failed:", invokeError.message);
     else if (data?.success !== true && data?.error) console.info("[Tasks] Task not advanced:", data.error);
   }

@@ -3,7 +3,7 @@ import type { TaskVerifierDefinition } from "./task-types.ts";
 const taskVerifiers: Readonly<Record<string, TaskVerifierDefinition>> = {
   recorded_qr_scan: {
     key: "recorded_qr_scan", label: "Recent accepted QR scan",
-    description: "Checks a recent accepted scan for this user and campaign, optionally filtered by QR purpose, venue, or hunt.",
+    description: "Checks the submitted accepted scan for this user and campaign, optionally filtered by QR purpose, venue, or hunt.",
     uiComponents: ["qr_scanner"], requiredEventTypeCode: "qr_scan_task_verified", verify: recordedQrScanVerifier,
   },
 };

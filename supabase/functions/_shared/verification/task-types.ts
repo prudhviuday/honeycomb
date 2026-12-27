@@ -5,7 +5,7 @@ export type ConfigurableTask = {
   verification_action: string; verification_config: Record<string, unknown> | null;
 };
 export type VerifiedTaskEvidence = { entityType: string; entityId: string; idempotencyKey: string; metadata?: Record<string, unknown> };
-export type TaskVerificationContext = { admin: SupabaseClient; userId: string; task: ConfigurableTask };
+export type TaskVerificationContext = { admin: SupabaseClient; userId: string; task: ConfigurableTask; scanId?: string };
 export type TaskVerificationResult = { verified: boolean; status?: number; message: string; evidence?: VerifiedTaskEvidence };
 export type TaskVerifier = (context: TaskVerificationContext) => Promise<TaskVerificationResult>;
 export type TaskVerifierDefinition = {

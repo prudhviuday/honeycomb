@@ -10,9 +10,10 @@ const configuredTask = "00000000-0000-0000-0000-000000000004";
 const wrongQr = "00000000-0000-0000-0000-000000000005";
 const eligibleQr = "00000000-0000-0000-0000-000000000006";
 const expectedVenue = "00000000-0000-0000-0000-000000000007";
+const secondTask = "00000000-0000-0000-0000-000000000008";
 const task = { campaign_id: campaignId, verification_config: { venue_id: expectedVenue } };
 
-function verifierClient(readCandidates, readQr) {
+function verifierClient(readScan, readQr) {
   return {
     from(table) {
       const filters = {};
@@ -22,12 +23,8 @@ function verifierClient(readCandidates, readQr) {
           filters[column] = value;
           return query;
         },
-        order: () => query,
-        async limit(count) {
-          return { data: await readCandidates(filters, count) };
-        },
         async maybeSingle() {
-          return { data: await readQr(filters.id) };
+          return { data: await (table === "scans" ? readScan(filters) : readQr(filters)) };
         },
       };
       assert.ok(table === "scans" || table === "qr_codes");
@@ -38,10 +35,12 @@ function verifierClient(readCandidates, readQr) {
 
 test("the QR verifier restricts evidence to accepted scans by the campaign member", async () => {
   const admin = verifierClient((filters) => {
-    assert.deepEqual(filters, { campaign_id: campaignId, user_id: userId, status: "accepted" });
-    return [];
+    assert.deepEqual(filters, { id: eligibleQr, campaign_id: campaignId, user_id: userId, status: "accepted", accepted_by_scan_rpc: true });
+    return null;
   }, () => assert.fail("A rejected scan must not reach the QR lookup"));
-  const result = await recordedQrScanVerifier({ admin, userId, task });
+  const missing = await recordedQrScanVerifier({ admin, userId, task });
+  assert.equal(missing.status, 400);
+  const result = await recordedQrScanVerifier({ admin, userId, task, scanId: eligibleQr });
   assert.equal(result.verified, false);
 });
 
@@ -49,7 +48,7 @@ async function migration(name) {
   return readFile(new URL("../supabase/migrations/" + name, import.meta.url), "utf8");
 }
 
-test("the legacy scan paths leave a configured hunt to its verifier, which awards once", async () => {
+test("exact scan evidence can advance multiple tasks and can be retried without a second award", async () => {
   const { PGlite } = await import("@electric-sql/pglite");
   const db = new PGlite();
   try {
@@ -71,6 +70,9 @@ test("the legacy scan paths leave a configured hunt to its verifier, which award
         name text, source_type text, location_id uuid, points integer);
       CREATE TABLE scans (id uuid DEFAULT gen_random_uuid(), campaign_id uuid, user_id uuid, qr_id uuid,
         interaction_source_id uuid, location_id uuid, status text, scanned_at timestamptz DEFAULT now());
+      ALTER TABLE scans ENABLE ROW LEVEL SECURITY;
+      GRANT SELECT, INSERT, UPDATE, DELETE ON scans TO authenticated;
+      CREATE POLICY legacy_scan_access ON scans TO authenticated USING (true) WITH CHECK (true);
       CREATE TABLE referrals (campaign_id uuid, referrer_user_id uuid, referred_user_id uuid,
         referral_code text, status text);
       CREATE TABLE point_transactions (id uuid DEFAULT gen_random_uuid(), campaign_id uuid,
@@ -97,6 +99,9 @@ test("the legacy scan paths leave a configured hunt to its verifier, which award
     const routing = await migration("20261227090000_route_configured_qr_tasks_through_verifier.sql");
     await db.exec(routing);
     await db.exec(routing);
+    const scanEvidence = await migration("20261227140000_return_accepted_scan_id_for_task_verification.sql");
+    await db.exec(scanEvidence);
+    await db.exec(scanEvidence);
     const { rows: [grants] } = await db.query(`
       SELECT has_function_privilege('anon', 'public.process_scan(uuid,text)', 'EXECUTE') AS anon_can_scan,
              has_function_privilege('authenticated', 'public.process_scan(uuid,text)', 'EXECUTE') AS member_can_scan
@@ -112,37 +117,73 @@ test("the legacy scan paths leave a configured hunt to its verifier, which award
         verification_action, progress_event_type_id)
         SELECT '${configuredTask}', '${campaignId}', 'scan_count', 30, 2, 'recorded_qr_scan', id
         FROM activity_event_types WHERE code = 'qr_scan_task_verified';
-      INSERT INTO qr_codes (id, campaign_id, short_code, purpose, hunt_id, venue_id) VALUES
-        ('${wrongQr}', '${campaignId}', 'WRONG', 'general', NULL, NULL),
-        ('${eligibleQr}', '${campaignId}', 'RIGHT', 'hunt_location', '${configuredTask}', '${expectedVenue}');
+      INSERT INTO missions (id, campaign_id, mission_type, reward_points, verification_action, progress_event_type_id)
+        SELECT '${secondTask}', '${campaignId}', 'scan_count', 8, 'recorded_qr_scan', id
+        FROM activity_event_types WHERE code = 'qr_scan_task_verified';
+      INSERT INTO qr_codes (id, campaign_id, short_code, purpose, hunt_id, venue_id, max_uses) VALUES
+        ('${wrongQr}', '${campaignId}', 'WRONG', 'general', NULL, NULL, NULL),
+        ('${eligibleQr}', '${campaignId}', 'RIGHT', 'hunt_location', '${configuredTask}', '${expectedVenue}', 1);
     `);
     const readFirst = async (sql, args) => (await db.query(sql, args)).rows[0];
     const scan = async (code) => (await readFirst("SELECT public.process_scan($1, $2) AS result", [campaignId, code])).result;
     const progress = () => readFirst("SELECT progress, completed FROM mission_progress WHERE mission_id = $1", [configuredTask]);
-    const admin = verifierClient(async (filters, count) => (await db.query(`
-      SELECT * FROM scans WHERE campaign_id = $1 AND user_id = $2 AND status = $3
-      ORDER BY scanned_at DESC LIMIT $4
-    `, [filters.campaign_id, filters.user_id, filters.status, count])).rows,
-    (id) => readFirst("SELECT * FROM qr_codes WHERE id = $1", [id]));
+    const admin = verifierClient((filters) => readFirst(`
+      SELECT * FROM scans WHERE id = $1 AND campaign_id = $2 AND user_id = $3 AND status = $4 AND accepted_by_scan_rpc = $5
+    `, [filters.id, filters.campaign_id, filters.user_id, filters.status, filters.accepted_by_scan_rpc]),
+    (filters) => readFirst("SELECT * FROM qr_codes WHERE id = $1 AND campaign_id = $2", [filters.id, filters.campaign_id]));
 
-    assert.equal((await scan("WRONG")).pointsAwarded, 15);
-    assert.equal((await progress()), undefined);
-    assert.equal((await recordedQrScanVerifier({ admin, userId, task })).verified, false);
+    await db.exec("SET ROLE authenticated");
+    try {
+      await assert.rejects(
+        db.query("INSERT INTO scans (id, accepted_by_scan_rpc) VALUES ($1, true)", [expectedVenue]),
+        { code: "42501" },
+      );
+      await db.query("INSERT INTO scans (id, campaign_id, user_id, qr_id, status) VALUES ($1, $2, $3, $4, 'accepted')",
+        [expectedVenue, campaignId, userId, eligibleQr]);
+      await assert.rejects(db.query("UPDATE scans SET accepted_by_scan_rpc = true WHERE id = $1", [expectedVenue]),
+        { code: "42501" });
+      const untrusted = await recordedQrScanVerifier({ admin, userId, task, scanId: expectedVenue });
+      assert.equal(untrusted.verified, false);
+      await db.query("DELETE FROM scans WHERE id = $1", [expectedVenue]);
+    } finally {
+      await db.exec("RESET ROLE");
+    }
 
-    assert.equal((await scan("RIGHT")).pointsAwarded, 10);
-    assert.equal((await progress()), undefined);
-    const { verified, evidence } = await recordedQrScanVerifier({ admin, userId, task });
+    assert.equal((await scan("UNKNOWN")).scanId, undefined);
+    const wrong = await scan("WRONG");
+    const right = await scan("RIGHT");
+    assert.equal(wrong.pointsAwarded, 15);
+    assert.equal(right.pointsAwarded, 10);
+    assert.ok(wrong.scanId && right.scanId && wrong.scanId !== right.scanId);
+    assert.equal(await progress(), undefined);
+
+    const rejected = await recordedQrScanVerifier({ admin, userId, task, scanId: wrong.scanId });
+    assert.equal(rejected.verified, false, "A different matching scan must not be substituted");
+    const otherFan = await recordedQrScanVerifier({ admin, userId: expectedVenue, task, scanId: right.scanId });
+    assert.equal(otherFan.verified, false);
+    const otherCampaign = await recordedQrScanVerifier({
+      admin, userId, task: { ...task, campaign_id: expectedVenue }, scanId: right.scanId,
+    });
+    assert.equal(otherCampaign.verified, false);
+
+    const retry = await scan("RIGHT");
+    assert.equal(retry.success, false);
+    assert.equal(retry.pointsAwarded, 0);
+    assert.equal(retry.scanId, right.scanId, "An accepted use stays retryable after the QR runs out");
+    const { verified, evidence } = await recordedQrScanVerifier({ admin, userId, task, scanId: retry.scanId });
     assert.equal(verified, true);
-    const record = async () => (await readFirst(`
+    assert.equal(evidence.idempotencyKey, right.scanId);
+    const record = async (missionId) => (await readFirst(`
       SELECT public.record_verified_task_activity(
         $1, $2, (SELECT id FROM activity_event_types WHERE code = 'qr_scan_task_verified'),
         $3, $4, $5, $6::jsonb
       ) AS result
-    `, [configuredTask, userId, "task:" + configuredTask + ":" + evidence.idempotencyKey,
+    `, [missionId, userId, "task-verification:" + missionId + ":" + userId + ":" + evidence.idempotencyKey,
       evidence.entityType, evidence.entityId, JSON.stringify(evidence.metadata)])).result;
-    assert.equal((await record()).completed, true);
-    assert.equal((await record()).duplicate, true);
-    assert.equal((await scan("RIGHT")).success, false);
+    assert.equal((await record(configuredTask)).completed, true);
+    assert.equal((await record(secondTask)).completed, true);
+    assert.equal((await record(configuredTask)).duplicate, true);
+    assert.equal((await record(secondTask)).duplicate, true);
 
     const awards = await readFirst(`
       SELECT (SELECT sum(amount)::int FROM point_transactions WHERE source_id = $1) AS task_points,
@@ -150,7 +191,7 @@ test("the legacy scan paths leave a configured hunt to its verifier, which award
              (SELECT sum(entry_count)::int FROM reward_entries WHERE source_id = $1) AS entries,
              (SELECT points_balance FROM campaign_users WHERE user_id = $2) AS balance
     `, [configuredTask, userId]);
-    assert.deepEqual(awards, { task_points: 30, grants: 1, entries: 2, balance: 55 });
+    assert.deepEqual(awards, { task_points: 30, grants: 1, entries: 2, balance: 63 });
   } finally {
     await db.close();
   }

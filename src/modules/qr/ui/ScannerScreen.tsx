@@ -244,8 +244,8 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
       // Raw legacy short codes still use the currently selected campaign.
       await ensureCampaignUser(targetCampaignId, user.id);
       const res = await processScan(targetCampaignId, user.id, code);
-      if (res.success) {
-        try { await completeConfiguredScanTasks(targetCampaignId); }
+      if (res.scanId) {
+        try { await completeConfiguredScanTasks(targetCampaignId, res.scanId); }
         catch (taskError) {
           // process_scan already committed; an optional verifier outage must not
           // turn an accepted scan into a scan failure.
