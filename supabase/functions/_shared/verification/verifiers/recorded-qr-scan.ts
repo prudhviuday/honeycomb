@@ -6,7 +6,8 @@ export const recordedQrScanVerifier: TaskVerifier = async ({ admin, userId, task
   const now = Date.now();
   const { data: scans, error } = await admin.from("scans")
     .select("id,qr_id,scanned_at,campaign_id,user_id").eq("campaign_id", task.campaign_id)
-    .eq("user_id", userId).order("scanned_at", { ascending: false }).limit(10);
+    .eq("user_id", userId).eq("status", "accepted")
+    .order("scanned_at", { ascending: false }).limit(10);
   if (error) throw new Error("Could not verify recorded QR scan evidence.");
   if (!scans?.length) return { verified: false, status: 409, message: "Scan a QR code for this movie campaign, then retry the task." };
   for (const scan of scans) {
