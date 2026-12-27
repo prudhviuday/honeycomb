@@ -245,7 +245,7 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
       await ensureCampaignUser(targetCampaignId, user.id);
       const res = await processScan(targetCampaignId, user.id, code);
       if (res.scanId) {
-        try { await completeConfiguredScanTasks(targetCampaignId, res.scanId); }
+        try { res.taskCompletions = await completeConfiguredScanTasks(targetCampaignId, res.scanId); }
         catch (taskError) {
           // process_scan already committed; an optional verifier outage must not
           // turn an accepted scan into a scan failure.
@@ -268,14 +268,14 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
 
       // Re-scanning the same physical QR is not a reward error. It is a route
       // back to the movie page, where the user's prior activity is visible.
-      if (!res.success && /already scanned this QR code/i.test(res.message)) {
+      if (!res.success && !res.taskCompletions?.length && /already scanned this QR code/i.test(res.message)) {
         const campaign = targetCampaign ?? await getCampaign(targetCampaignId);
         if (campaign) await selectCampaign(campaign);
         onScanComplete(targetCampaignId);
         return;
       }
 
-      if (res.success && isMoviePromotionQr && Number(res.movieEntryBonus ?? 0) === 0) {
+      if (res.success && !res.taskCompletions?.length && isMoviePromotionQr && Number(res.movieEntryBonus ?? 0) === 0) {
         // This user has already discovered this movie. Keep processing distinct
         // vendor/mall/hunt QR rewards, but take them straight to their movie page.
         const campaign = targetCampaign ?? await getCampaign(targetCampaignId);
@@ -288,8 +288,10 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
       }
 
       setScannedCampaignId(targetCampaignId);
-      setResult(res);
-      if (res.success) {
+      setResult(res.success || !res.taskCompletions?.length ? res : {
+        ...res, success: true, message: 'Task reward recorded for your earlier scan.',
+      });
+      if (res.success || res.taskCompletions?.length) {
         const campaign = targetCampaign ?? await getCampaign(targetCampaignId);
         if (campaign) {
           await selectCampaign(campaign);
@@ -513,15 +515,28 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
           >
             {result.success ? (
               <>
-                <p className="text-[10px] text-text-subtle uppercase tracking-[0.25em] mb-3">
-                  Campaign Points Earned
-                </p>
-                <p className="inline-flex items-center justify-center gap-2 font-display text-5xl text-gold mb-3">
-                  <PointsIcon scope="campaign" size="md" />
-                  +{result.pointsAwarded}
-                </p>
+                {result.pointsAwarded > 0 && (
+                  <>
+                    <p className="text-[10px] text-text-subtle uppercase tracking-[0.25em] mb-3">Scan points earned</p>
+                    <p className="inline-flex items-center justify-center gap-2 font-display text-5xl text-gold mb-3">
+                      <PointsIcon scope="campaign" size="md" />
+                      +{result.pointsAwarded}
+                    </p>
+                  </>
+                )}
                 <p className="text-sm text-text-primary mb-1">{result.message}</p>
-                <p className="text-xs text-text-muted mb-8">{result.sourceName}</p>
+                <p className="text-xs text-text-muted mb-4">{result.sourceName}</p>
+                {!!result.taskCompletions?.length && (
+                  <ul aria-label="Completed QR tasks" className="mb-6 space-y-2 text-sm text-text-primary">
+                    {result.taskCompletions.map(task => (
+                      <li key={task.missionId}>
+                        <span className="font-semibold">{task.missionName} completed</span>
+                        {task.rewardPoints > 0 && <span className="ml-2">+{task.rewardPoints} points</span>}
+                        {task.rewardEntries > 0 && <span className="ml-2">+{task.rewardEntries} reward {task.rewardEntries === 1 ? 'entry' : 'entries'}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <button
                   onClick={handleCloseResult}
                   className="w-full py-3.5 bg-accent text-white font-semibold text-sm rounded-[10px] active:scale-[0.98] transition-transform"

@@ -40,6 +40,7 @@ export interface Location {
   campaign_id: string;
   name: string;
   address: string;
+  description?: string | null;
   latitude: number;
   longitude: number;
   category: string;

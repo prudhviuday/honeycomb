@@ -25,6 +25,7 @@ function openConfiguredUrl(config: Record<string, unknown> | undefined) {
 const missionUiRegistry: Record<string, MissionUi> = {
   generic: { label: 'Start', external: false, run: (_config, navigate) => navigate?.('scanner') },
   qr_scanner: { label: 'Scan', external: false, run: (_config, navigate) => navigate?.('scanner') },
+  qr_map: { label: 'View map', external: false, run: (_config, navigate) => navigate?.('map') },
   open_url: { label: 'Open', external: true, run: (config) => openConfiguredUrl(config) },
   video_link: { label: 'Watch trailer', external: true, run: (config) => openConfiguredUrl(config) },
 };

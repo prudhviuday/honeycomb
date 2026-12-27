@@ -7,6 +7,7 @@ export interface MapFeature {
   category: MarkerCategory;
   location: Location;
   sources: InteractionSource[];
+  scannedSourceIds: string[];
   totalPoints: number;
   isScanned: boolean;
 }
@@ -93,15 +94,16 @@ export function buildMapFeatures(
   return locations.map((loc) => {
     const locSources = sources.filter((s) => s.location_id === loc.id);
     const totalPoints = locSources.reduce((sum, s) => sum + s.points, 0);
-    const isScanned = locSources.some((s) => scannedSourceIds.has(s.id));
+    const scannedAtLocation = locSources.filter((s) => scannedSourceIds.has(s.id)).map((s) => s.id);
     const category: MarkerCategory = categoryMap[loc.category] ?? 'venue';
     return {
       id: loc.id,
       category,
       location: loc,
       sources: locSources,
+      scannedSourceIds: scannedAtLocation,
       totalPoints,
-      isScanned,
+      isScanned: scannedAtLocation.length > 0,
     };
   });
 }

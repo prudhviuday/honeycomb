@@ -1297,6 +1297,13 @@ export async function logActivity(
    SCAN PROCESSING
    ============================================================ */
 
+export interface ScanTaskCompletion {
+  missionId: string;
+  missionName: string;
+  rewardPoints: number;
+  rewardEntries: number;
+}
+
 export interface ScanResult {
   success: boolean;
   message: string;
@@ -1309,6 +1316,7 @@ export interface ScanResult {
   movieEntryBonus?: number;
   /** The accepted scan ID, also returned when retrying an already accepted code. */
   scanId?: string | null;
+  taskCompletions?: ScanTaskCompletion[];
 }
 
 export async function processScan(
@@ -1343,18 +1351,23 @@ export async function processScan(
 }
 
 /** Dispatch configured accepted-scan tasks after process_scan has committed. */
-export async function completeConfiguredScanTasks(campaignId: string, scanId: string): Promise<void> {
+export async function completeConfiguredScanTasks(campaignId: string, scanId: string): Promise<ScanTaskCompletion[]> {
+  const completed: ScanTaskCompletion[] = [];
   const { data: tasks, error } = await supabase.from("missions").select("id")
     .eq("campaign_id", campaignId).eq("is_active", true).eq("verification_action", "recorded_qr_scan");
   if (error) {
-    if (/verification_action|schema cache|does not exist/i.test(error.message)) return;
-    console.warn("[Tasks] Could not load scan-verifiable tasks:", error.message); return;
+    if (!/verification_action|schema cache|does not exist/i.test(error.message)) {
+      console.warn("[Tasks] Could not load scan-verifiable tasks:", error.message);
+    }
+    return completed;
   }
   for (const task of tasks ?? []) {
     const { data, error: invokeError } = await supabase.functions.invoke("complete-task", { body: { task_id: task.id, scan_id: scanId } });
     if (invokeError) console.warn("[Tasks] Verification request failed:", invokeError.message);
     else if (data?.success !== true && data?.error) console.info("[Tasks] Task not advanced:", data.error);
+    else if (data?.success === true && Array.isArray(data.tasksCompleted)) completed.push(...data.tasksCompleted);
   }
+  return completed;
 }
 
 /* ============================================================

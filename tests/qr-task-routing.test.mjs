@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { recordedQrScanVerifier } from "../supabase/functions/_shared/verification/verifiers/recorded-qr-scan.ts";
+import { buildMapFeatures } from "../src/modules/maps/logic/mapData.ts";
 
 const campaignId = "00000000-0000-0000-0000-000000000001";
 const userId = "00000000-0000-0000-0000-000000000002";
@@ -13,7 +14,8 @@ const expectedVenue = "00000000-0000-0000-0000-000000000007";
 const secondTask = "00000000-0000-0000-0000-000000000008";
 const task = { campaign_id: campaignId, verification_config: { venue_id: expectedVenue } };
 
-function verifierClient(readScan, readQr) {
+function verifierClient(readScan, readQr, readLocation = () => null) {
+  const readers = { scans: readScan, qr_codes: readQr, locations: readLocation };
   return {
     from(table) {
       const filters = {};
@@ -24,10 +26,10 @@ function verifierClient(readScan, readQr) {
           return query;
         },
         async maybeSingle() {
-          return { data: await (table === "scans" ? readScan(filters) : readQr(filters)) };
+          return { data: await readers[table](filters) };
         },
       };
-      assert.ok(table === "scans" || table === "qr_codes");
+      assert.ok(readers[table]);
       return query;
     },
   };
@@ -58,6 +60,7 @@ test("exact scan evidence can advance multiple tasks and can be retried without 
       CREATE ROLE service_role;
       CREATE SCHEMA auth;
       CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT '${userId}'::uuid $$;
+      CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
       CREATE TABLE campaigns (id uuid PRIMARY KEY, active boolean, movie_id uuid);
       CREATE TABLE movies (id uuid PRIMARY KEY, active boolean);
       CREATE TABLE campaign_users (id uuid DEFAULT gen_random_uuid(), campaign_id uuid, user_id uuid,
@@ -68,6 +71,7 @@ test("exact scan evidence can advance multiple tasks and can be retried without 
         inviter_user_id uuid, referral_code text, hunt_id uuid, venue_id uuid, qr_type text);
       CREATE TABLE interaction_sources (id uuid, campaign_id uuid, is_active boolean,
         name text, source_type text, location_id uuid, points integer);
+      CREATE TABLE locations (id uuid PRIMARY KEY, campaign_id uuid, category text, is_active boolean);
       CREATE TABLE scans (id uuid DEFAULT gen_random_uuid(), campaign_id uuid, user_id uuid, qr_id uuid,
         interaction_source_id uuid, location_id uuid, status text, scanned_at timestamptz DEFAULT now());
       ALTER TABLE scans ENABLE ROW LEVEL SECURITY;
@@ -102,6 +106,7 @@ test("exact scan evidence can advance multiple tasks and can be retried without 
     const scanEvidence = await migration("20261227140000_return_accepted_scan_id_for_task_verification.sql");
     await db.exec(scanEvidence);
     await db.exec(scanEvidence);
+    await db.exec(await migration("20261227150000_vendor_hunts_and_vr_booth_qrs.sql"));
     const { rows: [grants] } = await db.query(`
       SELECT has_function_privilege('anon', 'public.process_scan(uuid,text)', 'EXECUTE') AS anon_can_scan,
              has_function_privilege('authenticated', 'public.process_scan(uuid,text)', 'EXECUTE') AS member_can_scan
@@ -130,7 +135,9 @@ test("exact scan evidence can advance multiple tasks and can be retried without 
     const admin = verifierClient((filters) => readFirst(`
       SELECT * FROM scans WHERE id = $1 AND campaign_id = $2 AND user_id = $3 AND status = $4 AND accepted_by_scan_rpc = $5
     `, [filters.id, filters.campaign_id, filters.user_id, filters.status, filters.accepted_by_scan_rpc]),
-    (filters) => readFirst("SELECT * FROM qr_codes WHERE id = $1 AND campaign_id = $2", [filters.id, filters.campaign_id]));
+    (filters) => readFirst("SELECT * FROM qr_codes WHERE id = $1 AND campaign_id = $2", [filters.id, filters.campaign_id]),
+    (filters) => readFirst("SELECT id FROM locations WHERE id = $1 AND campaign_id = $2 AND is_active = $3 AND category = $4",
+      [filters.id, filters.campaign_id, filters.is_active, filters.category]));
 
     await db.exec("SET ROLE authenticated");
     try {
@@ -173,13 +180,13 @@ test("exact scan evidence can advance multiple tasks and can be retried without 
     const { verified, evidence } = await recordedQrScanVerifier({ admin, userId, task, scanId: retry.scanId });
     assert.equal(verified, true);
     assert.equal(evidence.idempotencyKey, right.scanId);
-    const record = async (missionId) => (await readFirst(`
+    const record = async (missionId, proof = evidence) => (await readFirst(`
       SELECT public.record_verified_task_activity(
         $1, $2, (SELECT id FROM activity_event_types WHERE code = 'qr_scan_task_verified'),
         $3, $4, $5, $6::jsonb
       ) AS result
-    `, [missionId, userId, "task-verification:" + missionId + ":" + userId + ":" + evidence.idempotencyKey,
-      evidence.entityType, evidence.entityId, JSON.stringify(evidence.metadata)])).result;
+    `, [missionId, userId, "task-verification:" + missionId + ":" + userId + ":" + proof.idempotencyKey,
+      proof.entityType, proof.entityId, JSON.stringify(proof.metadata)])).result;
     assert.equal((await record(configuredTask)).completed, true);
     assert.equal((await record(secondTask)).completed, true);
     assert.equal((await record(configuredTask)).duplicate, true);
@@ -192,7 +199,59 @@ test("exact scan evidence can advance multiple tasks and can be retried without 
              (SELECT points_balance FROM campaign_users WHERE user_id = $2) AS balance
     `, [configuredTask, userId]);
     assert.deepEqual(awards, { task_points: 30, grants: 1, entries: 2, balance: 63 });
+
+    const uuid = (number) => "00000000-0000-0000-0000-" + String(number).padStart(12, "0");
+    const [vendorTask, vrTask, vendorA, vendorB, vendorC, mall, boothSource] = [21, 22, 31, 32, 33, 41, 42].map(uuid);
+    await db.exec(`
+      INSERT INTO qr_vendors (id, name) VALUES ('${vendorA}', 'Chain A'), ('${vendorB}', 'Shop B'), ('${vendorC}', 'Cafe C');
+      INSERT INTO missions (id, campaign_id, mission_type, target_value, reward_points, progress_mode,
+        verification_action, progress_event_type_id)
+      SELECT tasks.id, '${campaignId}', 'qr_scan_task_verified', target, points, mode, 'recorded_qr_scan', event.id
+      FROM (VALUES ('${vendorTask}'::uuid, 3, 18, 'distinct_entities'), ('${vrTask}'::uuid, 1, 25, 'event_count')) AS tasks(id, target, points, mode)
+      CROSS JOIN activity_event_types event WHERE event.code = 'qr_scan_task_verified';
+      INSERT INTO locations VALUES ('${mall}', '${campaignId}', 'mall', true);
+      INSERT INTO interaction_sources VALUES ('${boothSource}', '${campaignId}', true, 'Movie VR booth', 'location', '${mall}', 0);
+      INSERT INTO qr_codes (id, campaign_id, short_code, purpose, vendor_id, interaction_source_id) VALUES
+        ('${uuid(51)}', '${campaignId}', 'VENDORA1', 'vendor', '${vendorA}', NULL),
+        ('${uuid(52)}', '${campaignId}', 'VENDORA2', 'vendor', '${vendorA}', NULL),
+        ('${uuid(53)}', '${campaignId}', 'VENDORB', 'vendor', '${vendorB}', NULL),
+        ('${uuid(54)}', '${campaignId}', 'VENDORC', 'vendor', '${vendorC}', NULL),
+        ('${uuid(55)}', '${campaignId}', 'MALL', 'mall', NULL, '${boothSource}'),
+        ('${uuid(56)}', '${campaignId}', 'VR', 'mall', NULL, '${boothSource}'),
+        ('${uuid(57)}', '${campaignId}', 'VRUNMAPPED', 'mall', NULL, NULL);
+    `);
+    const verifyScan = (result, settings) => recordedQrScanVerifier({ admin, userId, task: {
+      campaign_id: campaignId, ...settings,
+    }, scanId: result.scanId });
+    const vendorSettings = { progress_mode: "distinct_entities", verification_config: { kind: "vendor_hunt" } };
+    const vendorFirst = await scan("VENDORA1");
+    await db.query("UPDATE qr_codes SET vendor_id = $1 WHERE id = $2", [vendorB, uuid(51)]);
+    const firstProof = (await verifyScan(vendorFirst, vendorSettings)).evidence;
+    assert.equal(firstProof.entityId, vendorA, "Accepted scans retain the original vendor");
+    assert.equal((await record(vendorTask, firstProof)).progress, 1);
+    const sameVendor = (await verifyScan(await scan("VENDORA2"), vendorSettings)).evidence;
+    assert.equal((await record(vendorTask, sameVendor)).duplicate, true);
+    assert.equal((await record(vendorTask, (await verifyScan(await scan("VENDORB"), vendorSettings)).evidence)).progress, 2);
+    const third = (await verifyScan(await scan("VENDORC"), vendorSettings)).evidence;
+    assert.equal((await record(vendorTask, third)).completed, true);
+    assert.equal((await record(vendorTask, third)).duplicate, true);
+    const vrSettings = { target_value: 1, verification_config: { kind: "vr_booth", qr_ids: [uuid(56), uuid(57)] } };
+    assert.equal((await verifyScan(await scan("MALL"), vrSettings)).verified, false);
+    assert.equal((await verifyScan(await scan("VRUNMAPPED"), vrSettings)).verified, false);
+    const booth = (await verifyScan(await scan("VR"), vrSettings)).evidence;
+    assert.equal((await record(vrTask, booth)).completed, true);
+    assert.equal((await record(vrTask, booth)).duplicate, true);
   } finally {
     await db.close();
   }
+});
+
+test("a mall scan leaves other booth scan sources available on the same map pin", () => {
+  const [mall] = buildMapFeatures([{ id: "mall", category: "mall" }], [
+    { id: "entrance", location_id: "mall", points: 5 },
+    { id: "vr-booth", location_id: "mall", points: 10 },
+  ], [{ interaction_source_id: "entrance" }]);
+  assert.equal(mall.category, "activation");
+  assert.deepEqual(mall.scannedSourceIds, ["entrance"]);
+  assert.equal(mall.sources.length, 2);
 });

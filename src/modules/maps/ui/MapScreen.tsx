@@ -376,6 +376,7 @@ export function MapScreen({ onNavigate }: Props) {
                   <p className="text-[10px] text-gold uppercase tracking-[0.2em] mb-1.5">{selected.category === 'activation' && 'Movie Campaign'}{selected.category === 'reward' && 'Reward Location'}{selected.category === 'mission' && 'Mission'}{selected.category === 'venue' && 'Venue'}</p>
                   <h3 className="font-display text-xl text-text-primary leading-tight">{selected.location.name}</h3>
                   <p className="text-xs text-text-muted mt-1">{selected.location.address}</p>
+                  {selected.location.description && <p className="text-sm text-text-muted mt-2">{selected.location.description}</p>}
                 </div>
                 <button onClick={() => setPanelOpen(false)} className="text-text-subtle hover:text-text-primary mt-1"><X className="w-5 h-5" /></button>
               </div>
@@ -384,7 +385,7 @@ export function MapScreen({ onNavigate }: Props) {
                 {selected.isScanned ? (
                   <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20">
                     <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span className="text-[11px] text-emerald-400 font-medium">Mission completed</span>
+                    <span className="text-[11px] text-emerald-400 font-medium">Previously scanned here</span>
                     <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400 font-semibold">
                       <PointsIcon scope="campaign" size="xs" /> +{selected.totalPoints} pts
                     </span>
@@ -402,12 +403,12 @@ export function MapScreen({ onNavigate }: Props) {
                 <div className="space-y-px mb-5">
                   <p className="text-[10px] text-text-subtle uppercase tracking-[0.2em] mb-3">Scan Points</p>
                   {selected.sources.map((src) => {
-                    const isScanned = selected.isScanned && src.location_id === selected.location.id;
+                    const isScanned = selected.scannedSourceIds.includes(src.id);
                     return <div key={src.id} className="flex items-center justify-between py-3 hairline-b last:border-b-0"><div className="flex items-center gap-3"><div className={`w-8 h-8 rounded-full flex items-center justify-center ${isScanned ? 'bg-emerald-500/15' : 'bg-gold/10'}`}>{isScanned ? <Check className="w-4 h-4 text-emerald-400" /> : <MapPin className="w-4 h-4 text-gold" />}</div><div><p className="text-sm text-text-primary">{src.name}</p><p className="text-[11px] text-text-subtle capitalize">{src.source_type}</p></div></div><span className="inline-flex items-center gap-1 font-display text-base text-gold"><PointsIcon scope="campaign" size="xs" />+{src.points}</span></div>;
                   })}
                 </div>
               )}
-              <button onClick={() => { setPanelOpen(false); onNavigate?.('scanner'); }} className="w-full py-3.5 bg-accent text-white font-semibold text-sm rounded-[10px] active:scale-[0.98] transition-transform flex items-center justify-center gap-2">{selected.isScanned ? 'Already Scanned' : 'Scan Here'}{!selected.isScanned && <ScanLine className="w-4 h-4" />}</button>
+              <button onClick={() => { setPanelOpen(false); onNavigate?.('scanner'); }} className="w-full py-3.5 bg-accent text-white font-semibold text-sm rounded-[10px] active:scale-[0.98] transition-transform flex items-center justify-center gap-2">Scan Here<ScanLine className="w-4 h-4" /></button>
             </div>
           </div>
         </div>

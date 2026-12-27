@@ -34,7 +34,7 @@ Deno.serve(async (req: Request) => {
   if (scanId !== undefined && !isUuid(scanId)) return respond({ error: "A valid scan_id is required." }, 400);
   try {
     const { data: task, error: taskError } = await ctx.admin.from("missions")
-      .select("id,campaign_id,name,is_active,starts_at,ends_at,progress_event_type_id,verification_action,verification_config")
+      .select("id,campaign_id,name,is_active,starts_at,ends_at,target_value,progress_mode,progress_event_type_id,verification_action,verification_config")
       .eq("id", body.task_id).maybeSingle();
     if (taskError) throw new Error("Task configuration could not be loaded.");
     if (!task) return respond({ error: "Task not found." }, 404);
@@ -60,6 +60,7 @@ Deno.serve(async (req: Request) => {
       admin: ctx.admin, userId: ctx.user.id, scanId,
       task: { id: task.id, campaign_id: task.campaign_id, name: task.name, is_active: task.is_active,
         starts_at: task.starts_at ?? null, ends_at: task.ends_at ?? null,
+        progress_mode: task.progress_mode, target_value: task.target_value,
         progress_event_type_id: task.progress_event_type_id, verification_action: action,
         verification_config: task.verification_config && typeof task.verification_config === "object" ? task.verification_config as Record<string, unknown> : {} },
     });
