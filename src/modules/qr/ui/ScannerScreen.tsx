@@ -10,6 +10,8 @@ import { joinMovieFromInvite, resolvePublicQr } from '@/modules/qr/api/publicQrA
 import { getCampaign, ensureCampaignUser } from '@/modules/campaigns/api/campaignsApi';
 import { captureEventLocation, registerActivity } from '@/modules/analytics/api/analyticsApi';
 import { completeConfiguredScanTasks } from '@/application/api/legacyApi';
+import { getMysteryQrResult, type MysteryQrResult } from '@/modules/rewards/api/mysteryQrApi';
+import { MysteryPrizeReveal } from '@/modules/rewards/ui/MysteryPrizeReveal';
 
 interface Props {
   onScanComplete: (campaignId?: string) => void;
@@ -39,6 +41,7 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ScanResult | null>(null);
+  const [mystery, setMystery] = useState<MysteryQrResult | null>(null);
   const [scannedCampaignId, setScannedCampaignId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [cameraError, setCameraError] = useState('');
@@ -204,6 +207,7 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
     setLoading(true);
     setError('');
     setResult(null);
+    setMystery(null);
 
     // QR scans request a one-shot location fix. Denial does not block a scan.
     const locationMetadata = await captureEventLocation('required');
@@ -250,6 +254,11 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
         await ensureCampaignUser(targetCampaignId, user.id);
       }
       const res = await processScan(targetCampaignId, user.id, code);
+      const mysteryResult = res.scanId ? await getMysteryQrResult(res.scanId).catch((problem: unknown) => {
+        console.warn('[Mystery QR] Could not load the scan result:', problem);
+        return null;
+      }) : null;
+      setMystery(mysteryResult);
       if (res.scanId) {
         try { res.taskCompletions = await completeConfiguredScanTasks(targetCampaignId, res.scanId); }
         catch (taskError) {
@@ -274,14 +283,14 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
 
       // Re-scanning the same physical QR is not a reward error. It is a route
       // back to the movie page, where the user's prior activity is visible.
-      if (!res.success && !res.taskCompletions?.length && /already scanned this QR code/i.test(res.message)) {
+      if (!res.success && !mysteryResult && !res.taskCompletions?.length && /already scanned this QR code/i.test(res.message)) {
         const campaign = targetCampaign ?? await getCampaign(targetCampaignId);
         if (campaign) await selectCampaign(campaign);
         onScanComplete(targetCampaignId);
         return;
       }
 
-      if (res.success && !res.taskCompletions?.length && isMoviePromotionQr && Number(res.movieEntryBonus ?? 0) === 0) {
+      if (res.success && !mysteryResult && !res.taskCompletions?.length && isMoviePromotionQr && Number(res.movieEntryBonus ?? 0) === 0) {
         // This user has already discovered this movie. Keep processing distinct
         // vendor/mall/hunt QR rewards, but take them straight to their movie page.
         const campaign = targetCampaign ?? await getCampaign(targetCampaignId);
@@ -294,10 +303,10 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
       }
 
       setScannedCampaignId(targetCampaignId);
-      setResult(res.success || !res.taskCompletions?.length ? res : {
-        ...res, success: true, message: 'Task reward recorded for your earlier scan.',
+      setResult(res.success || (!mysteryResult && !res.taskCompletions?.length) ? res : {
+        ...res, success: true, message: mysteryResult ? 'Result from your earlier scan.' : 'Task reward recorded for your earlier scan.',
       });
-      if (res.success || res.taskCompletions?.length) {
+      if (res.success || mysteryResult || res.taskCompletions?.length) {
         const campaign = targetCampaign ?? await getCampaign(targetCampaignId);
         if (campaign) {
           await selectCampaign(campaign);
@@ -532,6 +541,7 @@ export function ScannerScreen({ onScanComplete, initialCode }: Props) {
                 )}
                 <p className="text-sm text-text-primary mb-1">{result.message}</p>
                 <p className="text-xs text-text-muted mb-4">{result.sourceName}</p>
+                {mystery && <MysteryPrizeReveal result={mystery} />}
                 {!!result.taskCompletions?.length && (
                   <ul aria-label="Completed QR tasks" className="mb-6 space-y-2 text-sm text-text-primary">
                     {result.taskCompletions.map(task => (

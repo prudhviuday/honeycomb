@@ -34,6 +34,7 @@ import {
 } from '@/modules/qr/logic/qrLogic';
 import { getEngagedReferralCounts, getOrCreateFriendInviteQr, joinMovieFromInvite, recordQrLandingEvent } from '@/modules/qr/api/publicQrApi';
 import { buildMapFeatures } from '@/modules/maps/logic/mapData';
+import { getMysteryClues } from '@/modules/rewards/api/mysteryQrApi';
 import { MapLibreMap } from '@/modules/maps/ui/MapLibreMap';
 import type { ReferralCode, Referral, Campaign, ActivityEvent, PointTransaction } from '@/types';
 import { getActivityEvents, getPointTransactions } from '@/application/api/legacyApi';
@@ -101,6 +102,13 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
   const { selectCampaign, activeCampaign, campaignUser: activeCampaignUser } = useCampaign();
 
   const [data, setData] = useState<MoviePageData | null>(null);
+  const [mysteryClues, setMysteryClues] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    setMysteryClues([]);
+    void getMysteryClues(campaignId).then(clues => { if (active) setMysteryClues(clues); }).catch(() => {});
+    return () => { active = false; };
+  }, [campaignId]);
   const [selectedPosterUrl, setSelectedPosterUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [referral, setReferral] = useState<ReferralCode | null>(null);
@@ -484,6 +492,14 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
             />
           </section>
 
+          {mysteryClues.length > 0 && (
+            <section className="rounded-2xl border border-gold/30 bg-gold/5 p-4">
+              <h2 className="font-display text-xl text-gold">Find the mystery QR</h2>
+              <ul className="mt-2 space-y-2 text-sm text-text-primary">
+                {mysteryClues.map((clue, index) => <li key={index}>{clue}</li>)}
+              </ul>
+            </section>
+          )}
           {safeTrailerUrl && (
             <section className="rounded-[26px] overflow-hidden bg-gradient-to-br from-white/[0.07] to-white/[0.025] border border-white/[0.09] shadow-[0_18px_50px_-30px_rgba(0,0,0,0.8)]">
               <div className="p-4 pb-3">

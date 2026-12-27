@@ -75,7 +75,7 @@ test("campaign scan, quiz, trailer and referral rewards use distinct verified ev
       CREATE TABLE interaction_sources (id uuid, campaign_id uuid, is_active boolean,
         name text, source_type text, location_id uuid, points integer);
       CREATE TABLE locations (id uuid PRIMARY KEY, campaign_id uuid, category text, is_active boolean);
-      CREATE TABLE scans (id uuid DEFAULT gen_random_uuid(), campaign_id uuid, user_id uuid, qr_id uuid,
+      CREATE TABLE scans (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), campaign_id uuid, user_id uuid, qr_id uuid,
         interaction_source_id uuid, location_id uuid, status text, scanned_at timestamptz DEFAULT now());
       ALTER TABLE scans ENABLE ROW LEVEL SECURITY;
       GRANT SELECT, INSERT, UPDATE, DELETE ON scans TO authenticated;
@@ -316,6 +316,42 @@ test("campaign scan, quiz, trailer and referral rewards use distinct verified ev
       [referralTask, userId]), { progress: 3, completed: true });
     assert.deepEqual(await readFirst("SELECT count(*)::int AS grants, sum(amount)::int AS points FROM point_transactions WHERE source_id = $1",
       [referralTask]), { grants: 1, points: 40 });
+
+    await db.exec(await migration("20261227180000_mystery_qr_drops.sql"));
+    const [secretQr, secretDrop] = [91, 92].map(uuid);
+    await db.exec(`
+      INSERT INTO qr_codes(id,campaign_id,short_code,purpose) VALUES ('${secretQr}','${campaignId}','SECRET','general');
+      INSERT INTO mystery_qr_drops(id,campaign_id,qr_id,clue,prize,instructions,remaining,starts_at,ends_at)
+      VALUES ('${secretDrop}','${campaignId}','${secretQr}','Look for the blue lantern','Film tote','Collect at the booth',1,
+        now() - interval '1 minute',now() + interval '1 hour');
+    `);
+    const clues = () => db.query("SELECT public.get_mystery_qr_clues($1) AS clue", [campaignId]);
+    const mysteryResult = async (id) => (await readFirst("SELECT public.get_mystery_qr_result($1) AS result",[id])).result;
+    const prizes = async () => (await db.query("SELECT * FROM public.get_my_mystery_prizes($1)",[campaignId])).rows;
+    assert.deepEqual((await clues()).rows, [{ clue: "Look for the blue lantern" }]);
+    await asFan(firstFan);
+    const winningScan = await scan("SECRET");
+    assert.deepEqual(await mysteryResult(winningScan.scanId), { won: true, prize: "Film tote" });
+    assert.equal((await scan("SECRET")).scanId, winningScan.scanId);
+    const [ticket] = await prizes();
+    assert.equal(ticket.instructions, "Collect at the booth");
+    assert.equal((await prizes()).length, 1);
+    await assert.rejects(db.query("SELECT public.fulfill_mystery_qr_prize($1)",[ticket.id]), { code: "42501" });
+    await asFan(secondFan);
+    const soldOutScan = await scan("SECRET");
+    assert.deepEqual(await mysteryResult(soldOutScan.scanId), { won: false, prize: null });
+    assert.equal(await mysteryResult(winningScan.scanId), null, "Fans cannot read another fan's result");
+    assert.deepEqual(await prizes(), []);
+    assert.deepEqual((await clues()).rows, []);
+    assert.equal((await readFirst("SELECT remaining FROM mystery_qr_drops WHERE id=$1",[secretDrop])).remaining, 0);
+    assert.equal((await readFirst("SELECT count(*)::int AS total FROM mystery_qr_results WHERE drop_id=$1 AND won",[secretDrop])).total, 1);
+    await db.exec("CREATE OR REPLACE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql AS $ SELECT true $");
+    const collect = () => readFirst("SELECT public.fulfill_mystery_qr_prize($1) AS collected",[ticket.id]);
+    assert.equal((await collect()).collected, true);
+    assert.equal((await collect()).collected, false);
+    await asFan(firstFan);
+    assert.ok((await prizes())[0].fulfilled_at);
+
   } finally {
     await db.close();
   }
