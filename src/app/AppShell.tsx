@@ -11,6 +11,7 @@ import { getCampaign } from "@/modules/campaigns/api/campaignsApi";
 import { useCampaign } from "@/application/state/CampaignContext";
 import { resolvePublicQr, recordQrLandingEvent } from "@/modules/qr/api/publicQrApi";
 import type { Campaign } from "@/types";
+import type { ScanResult } from "@/modules/qr/api/qrApi";
 import { registerActivity } from "@/modules/analytics/api/analyticsApi";
 
 const AnalyticsScreen = lazy(() => import("@/modules/analytics/ui/AnalyticsScreen").then(module => ({ default: module.AnalyticsScreen })));
@@ -40,6 +41,7 @@ interface MovieRoute {
   qrPurpose?: string;
   qrResolved?: boolean;
   qrInvalid?: boolean;
+  scanResult?: ScanResult;
 }
 
 function readMovieRoute(): MovieRoute {
@@ -174,7 +176,8 @@ export function AppShell() {
     }
   };
 
-  const openMovie = (campaign: Campaign, referralCode?: string) => {
+  const openMovie = (campaign: Campaign, referralCode?: string, scanResult?: ScanResult) => {
+    if (scanResult) setActiveTab("home");
     if (user) {
       void registerActivity({
         eventType: "movie_campaign_opened",
@@ -194,6 +197,7 @@ export function AppShell() {
       campaignId: campaign.id,
       referralCode,
       authMode: false,
+      scanResult,
     });
   };
 
@@ -233,6 +237,8 @@ export function AppShell() {
         referralCode={movieRoute.referralCode}
         qrCode={movieRoute.qrCode}
         onBack={closeMovie}
+        onNavigate={navigate}
+        scanResult={movieRoute.scanResult}
       />
       </Suspense>
     );
@@ -248,6 +254,8 @@ export function AppShell() {
         referralCode={movieRoute.referralCode}
         qrCode={movieRoute.qrCode}
         onBack={closeMovie}
+        onNavigate={navigate}
+        scanResult={movieRoute.scanResult}
       />
       </Suspense>
     );
@@ -276,13 +284,13 @@ export function AppShell() {
         )}
         {activeTab === "scanner" && (
           <ScannerScreen
-            onScanComplete={(campaignId) => {
+            onScanComplete={(campaignId, scanResult) => {
               if (!campaignId) {
                 navigate("home");
                 return;
               }
               void getCampaign(campaignId)
-                .then((campaign) => campaign ? openMovie(campaign) : navigate("home"))
+                .then((campaign) => campaign ? openMovie(campaign, undefined, scanResult) : navigate("home"))
                 .catch(() => navigate("home"));
             }}
           />

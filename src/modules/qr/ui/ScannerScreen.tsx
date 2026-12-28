@@ -13,7 +13,7 @@ import { getMysteryQrResult, type MysteryQrResult } from '@/modules/rewards/api/
 import { MysteryPrizeReveal } from '@/modules/rewards/ui/MysteryPrizeReveal';
 
 interface Props {
-  onScanComplete: (campaignId?: string) => void;
+  onScanComplete: (campaignId?: string, scanResult?: ScanResult) => void;
 }
 
 function stopVideoStream(video: HTMLVideoElement | null) {
@@ -253,19 +253,18 @@ export function ScannerScreen({ onScanComplete }: Props) {
       if (!res.success && !mysteryResult && !res.taskCompletions?.length && /already scanned this QR code/i.test(res.message)) {
         const campaign = targetCampaign ?? await getCampaign(targetCampaignId);
         if (campaign) await selectCampaign(campaign);
-        onScanComplete(targetCampaignId);
+        onScanComplete(targetCampaignId, res);
         return;
       }
 
-      if (res.success && !mysteryResult && !res.taskCompletions?.length && isMoviePromotionQr && Number(res.movieEntryBonus ?? 0) === 0) {
-        // This user has already discovered this movie. Keep processing distinct
-        // vendor/mall/hunt QR rewards, but take them straight to their movie page.
+      if (res.success && !mysteryResult && !res.taskCompletions?.length && isMoviePromotionQr) {
+        // The movie page shows the scan receipt. Prize and task reveals stay in the scanner.
         const campaign = targetCampaign ?? await getCampaign(targetCampaignId);
         if (campaign) {
           await selectCampaign(campaign);
           await refreshOverallPoints();
         } else await refreshCampaignUser();
-        onScanComplete(targetCampaignId);
+        onScanComplete(targetCampaignId, res);
         return;
       }
 
@@ -314,7 +313,7 @@ export function ScannerScreen({ onScanComplete }: Props) {
     setResult(null);
     if (result?.success) {
       stopCamera();
-      onScanComplete(scannedCampaignId ?? result.campaignId ?? activeCampaign?.id ?? undefined);
+      onScanComplete(scannedCampaignId ?? result.campaignId ?? activeCampaign?.id ?? undefined, result);
     } else {
       scanHandledRef.current = false;
       setCameraAttempt((value) => value + 1);
