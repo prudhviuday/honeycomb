@@ -1,4 +1,18 @@
 import { supabase } from '@/infrastructure/supabase/client';
+import type { CampaignUser } from '@/types';
+
+export async function joinMovieFromInvite(campaignId: string, code: string): Promise<CampaignUser | null> {
+  const { data, error } = await supabase.rpc('join_movie_from_invite', { p_campaign_id: campaignId, p_code: code });
+  if (error?.code === 'PGRST202' || error?.code === '42883') return null;
+  if (error) throw error;
+  return data as CampaignUser | null;
+}
+
+export async function getEngagedReferralCounts(campaignId: string): Promise<{ joined: number; qualified: number } | null> {
+  const { data, error } = await supabase.rpc('get_engaged_referral_counts', { p_campaign_id: campaignId });
+  if (error) return null;
+  return data as { joined: number; qualified: number };
+}
 
 export type QrPurpose =
   | 'vendor'

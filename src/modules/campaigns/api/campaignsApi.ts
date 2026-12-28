@@ -23,7 +23,7 @@ export interface MoviePageData {
 
 export async function getMoviePageData(campaignId: string): Promise<MoviePageData> {
   const [campaign, locations, interactionSources, missions] = await Promise.all([
-    getCampaign(campaignId),
+    getCampaign(campaignId, { includeMovieDetails: true }),
     getLocations(campaignId),
     getInteractionSources(campaignId),
     getMissions(campaignId),

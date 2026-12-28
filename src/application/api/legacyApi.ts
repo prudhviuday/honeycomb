@@ -1,3 +1,4 @@
+import { movieStillUrls, movieTextList } from '@/modules/campaigns/logic/moviePresentation';
 import { supabase } from './supabase';
 import { registerActivity } from '@/modules/analytics/api/analyticsApi';
 import type {
@@ -178,6 +179,13 @@ function mapCampaignRow(row: any): Campaign {
     movie_active: movie?.active !== false,
     trailer_url: movie?.trailer_url || row.media_url || '',
     movie_poster_urls: moviePosterUrls,
+    movie_language: movie?.language ?? null,
+    movie_release_date: movie?.release_date ?? null,
+    movie_genre: movie?.genre ?? null,
+    movie_synopsis: movie?.synopsis ?? null,
+    movie_directors: movieTextList(movie?.directors),
+    movie_cast: movieTextList(movie?.cast_names),
+    movie_still_urls: movieStillUrls(movie?.still_urls),
   };
 }
 
@@ -205,20 +213,26 @@ export async function getActiveCampaigns(): Promise<Campaign[]> {
 }
 
 export async function getCampaign(
-  id: string
+  id: string,
+  { includeMovieDetails = false }: { includeMovieDetails?: boolean } = {},
 ): Promise<Campaign | null> {
-  let result = await supabase
-    .from('campaigns')
-    .select('*, movies(title, poster_url, poster_urls, trailer_url, active)')
-    .eq('id', id)
-    .maybeSingle();
+  const selectCampaign = (columns: string) => supabase
+    .from('campaigns').select(`*, movies(${columns})`).eq('id', id).maybeSingle();
 
+  let movieColumns = 'title, poster_url, trailer_url, active';
+  if (includeMovieDetails) movieColumns += ', language, release_date';
+  let details = includeMovieDetails ? ', synopsis, genre, directors, cast_names, still_urls' : '';
+  const posterColumn = ', poster_urls';
+  let result = await selectCampaign(movieColumns + posterColumn + details);
+  if (result.error && includeMovieDetails && /\b(synopsis|genre|directors|cast_names|still_urls)\b/i.test(result.error.message)) {
+    details = '';
+    result = await selectCampaign(movieColumns + posterColumn);
+  }
   if (result.error && /poster_urls/i.test(result.error.message)) {
-    result = await supabase
-      .from('campaigns')
-      .select('*, movies(title, poster_url, trailer_url, active)')
-      .eq('id', id)
-      .maybeSingle();
+    result = await selectCampaign(movieColumns + details);
+    if (result.error && details && /\b(synopsis|genre|directors|cast_names|still_urls)\b/i.test(result.error.message)) {
+      result = await selectCampaign(movieColumns);
+    }
   }
 
   if (result.error) throw result.error;
@@ -1297,6 +1311,13 @@ export async function logActivity(
    SCAN PROCESSING
    ============================================================ */
 
+export interface ScanTaskCompletion {
+  missionId: string;
+  missionName: string;
+  rewardPoints: number;
+  rewardEntries: number;
+}
+
 export interface ScanResult {
   success: boolean;
   message: string;
@@ -1307,6 +1328,9 @@ export interface ScanResult {
   campaignId: string;
   /** One-time bonus awarded only on the user's first accepted scan for a movie campaign. */
   movieEntryBonus?: number;
+  /** The accepted scan ID, also returned when retrying an already accepted code. */
+  scanId?: string | null;
+  taskCompletions?: ScanTaskCompletion[];
 }
 
 export async function processScan(
@@ -1341,18 +1365,23 @@ export async function processScan(
 }
 
 /** Dispatch configured accepted-scan tasks after process_scan has committed. */
-export async function completeConfiguredScanTasks(campaignId: string): Promise<void> {
+export async function completeConfiguredScanTasks(campaignId: string, scanId: string): Promise<ScanTaskCompletion[]> {
+  const completed: ScanTaskCompletion[] = [];
   const { data: tasks, error } = await supabase.from("missions").select("id")
     .eq("campaign_id", campaignId).eq("is_active", true).eq("verification_action", "recorded_qr_scan");
   if (error) {
-    if (/verification_action|schema cache|does not exist/i.test(error.message)) return;
-    console.warn("[Tasks] Could not load scan-verifiable tasks:", error.message); return;
+    if (!/verification_action|schema cache|does not exist/i.test(error.message)) {
+      console.warn("[Tasks] Could not load scan-verifiable tasks:", error.message);
+    }
+    return completed;
   }
   for (const task of tasks ?? []) {
-    const { data, error: invokeError } = await supabase.functions.invoke("complete-task", { body: { task_id: task.id } });
+    const { data, error: invokeError } = await supabase.functions.invoke("complete-task", { body: { task_id: task.id, scan_id: scanId } });
     if (invokeError) console.warn("[Tasks] Verification request failed:", invokeError.message);
     else if (data?.success !== true && data?.error) console.info("[Tasks] Task not advanced:", data.error);
+    else if (data?.success === true && Array.isArray(data.tasksCompleted)) completed.push(...data.tasksCompleted);
   }
+  return completed;
 }
 
 /* ============================================================

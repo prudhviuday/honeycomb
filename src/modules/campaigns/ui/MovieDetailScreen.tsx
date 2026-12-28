@@ -32,12 +32,17 @@ import {
   buildPublicQrUrl,
   buildQrImageUrl,
 } from '@/modules/qr/logic/qrLogic';
-import { getOrCreateFriendInviteQr, recordQrLandingEvent } from '@/modules/qr/api/publicQrApi';
+import { getEngagedReferralCounts, getOrCreateFriendInviteQr, joinMovieFromInvite, recordQrLandingEvent } from '@/modules/qr/api/publicQrApi';
 import { buildMapFeatures } from '@/modules/maps/logic/mapData';
+import { getMysteryClues } from '@/modules/rewards/api/mysteryQrApi';
 import { MapLibreMap } from '@/modules/maps/ui/MapLibreMap';
 import type { ReferralCode, Referral, Campaign, ActivityEvent, PointTransaction } from '@/types';
 import { getActivityEvents, getPointTransactions } from '@/application/api/legacyApi';
 import { PointsIcon } from '@/components/points/PointsIndicator';
+import { MovieActivityPanel } from '@/modules/hunts/ui/MovieActivityPanel';
+import { formatMovieReleaseDate } from '@/modules/campaigns/logic/moviePresentation';
+import type { ScanResult } from '@/modules/qr/api/qrApi';
+import type { Tab } from '@/app/AppShell';
 
 
 /** Only trusted video platforms are embedded; unknown URLs remain ordinary external links. */
@@ -51,6 +56,7 @@ function buildTrailerEmbedUrl(rawUrl: string): string | null {
 
     if (hostname === 'youtu.be') {
       videoId = segments[0] || '';
+      if (/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) return 'https://www.youtube-nocookie.com/embed/' + videoId + '?rel=0';
     } else if (['youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtube-nocookie.com'].includes(hostname)) {
       if (url.pathname === '/watch') {
         videoId = url.searchParams.get('v') || '';
@@ -94,17 +100,30 @@ interface Props {
   referralCode?: string;
   qrCode?: string;
   onBack: () => void;
+  onNavigate: (tab: Tab) => void;
+  scanResult?: ScanResult;
 }
 
-export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: Props) {
+export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack, onNavigate, scanResult }: Props) {
   const { user } = useAuth();
   const { selectCampaign, activeCampaign, campaignUser: activeCampaignUser } = useCampaign();
 
   const [data, setData] = useState<MoviePageData | null>(null);
+  const [mysteryClues, setMysteryClues] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    setMysteryClues([]);
+    void getMysteryClues(campaignId).then(clues => { if (active) setMysteryClues(clues); }).catch(() => {});
+    return () => { active = false; };
+  }, [campaignId]);
   const [selectedPosterUrl, setSelectedPosterUrl] = useState<string | null>(null);
+  const [expandedSynopsis, setExpandedSynopsis] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [playingTrailer, setPlayingTrailer] = useState<string | null>(null);
+  const [openActivity, setOpenActivity] = useState<{ campaignId: string; id: string } | null>(null);
   const [referral, setReferral] = useState<ReferralCode | null>(null);
   const [referrals, setReferrals] = useState<Referral[]>([]);
+  const [engagedReferrals, setEngagedReferrals] = useState<{ joined: number; qualified: number } | null>(null);
   const [inviteUrl, setInviteUrl] = useState('');
   const [copied, setCopied] = useState(false);
   const [joined, setJoined] = useState(false);
@@ -116,6 +135,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
   const loadMovie = async () => {
     setLoading(true);
     setCampaignPoints(0);
+    setEngagedReferrals(null);
     setCampaignPointsLoading(Boolean(user));
 
     try {
@@ -139,6 +159,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
 
         const existingCampaignUser = await getCampaignUser(result.campaign.id, user.id);
         const campaignUser = existingCampaignUser
+          ?? (qrCode ? await joinMovieFromInvite(result.campaign.id, qrCode) : null)
           ?? await ensureCampaignUser(result.campaign.id, user.id);
         setJoined(Boolean(campaignUser));
         setCampaignPoints(campaignUser.points ?? 0);
@@ -180,8 +201,9 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
           }
 
           try {
-            const existingReferrals = await getReferrals(result.campaign.id, user.id);
-            setReferrals(existingReferrals);
+            const progress = await getEngagedReferralCounts(result.campaign.id);
+            setEngagedReferrals(progress);
+            setReferrals(progress ? [] : await getReferrals(result.campaign.id, user.id));
           } catch {
             setReferrals([]);
           }
@@ -280,16 +302,31 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
     ? selectedPosterUrl
     : moviePosters[0] || campaign.hero_image_url || '';
   const movieIsActive = campaign.movie_active !== false;
+  const releaseDate = formatMovieReleaseDate(campaign.movie_release_date);
+  const movieLanguage = campaign.movie_language?.trim();
+  const movieGenre = campaign.movie_genre?.trim();
+  const synopsis = campaign.movie_synopsis?.trim();
+  const directors = campaign.movie_directors ?? [];
+  const cast = campaign.movie_cast ?? [];
+  const stills = campaign.movie_still_urls ?? [];
   const trailerUrl = String(campaign.trailer_url ?? '').trim();
   const safeTrailerUrl = isSafeHttpUrl(trailerUrl) ? trailerUrl : '';
   const trailerEmbedUrl = safeTrailerUrl ? buildTrailerEmbedUrl(safeTrailerUrl) : null;
   const trailerIsVideoFile = safeTrailerUrl ? isDirectVideoFile(safeTrailerUrl) : false;
-  const completedReferrals = referrals.filter((item) =>
+  const completedReferrals = engagedReferrals?.qualified ?? referrals.filter((item) =>
     item.status === 'completed' || item.status === 'rewarded',
   ).length;
 
-  const firstMission = missions[0];
-  const activeMissions = missions.filter((mission) => mission.is_active).slice(0, 3);
+  const now = Date.now();
+  const activeMissions = campaign.active ? missions.filter(mission => mission.is_active
+    && (!mission.starts_at || Date.parse(mission.starts_at) <= now)
+    && (!mission.ends_at || Date.parse(mission.ends_at) >= now)) : [];
+  const firstMission = activeMissions[0];
+  const trailerTask = trailerIsVideoFile && safeTrailerUrl.startsWith('https:')
+    ? activeMissions.find(mission => mission.verification_action === 'trailer_watch') : undefined;
+  const scanReceipt = scanResult?.campaignId === campaign.id ? scanResult : undefined;
+  const completedTasks = scanReceipt?.taskCompletions ?? [];
+  const activityCards = activeMissions.filter(mission => mission.id !== trailerTask?.id).slice(0, 4);
 
   const handleJoin = async () => {
     if (!user) {
@@ -310,7 +347,8 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
     }
 
     try {
-      const membership = await ensureCampaignUser(campaign.id, user.id);
+      const membership = (qrCode ? await joinMovieFromInvite(campaign.id, qrCode) : null)
+        ?? await ensureCampaignUser(campaign.id, user.id);
       setCampaignPoints(membership.points ?? 0);
       setCampaignPointsLoading(false);
       setJoined(true);
@@ -351,9 +389,19 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
   };
 
   const shareable = Boolean(user && inviteUrl && referral);
+  const startMovieActivity = (id: string) => {
+    if (!user || !joined) { void handleJoin(); return; }
+    setOpenActivity({ campaignId, id });
+  };
 
   return (
     <div className="min-h-screen w-full max-w-lg mx-auto bg-[#09090B] text-zinc-100 animate-fade-in pb-10 sm:border-x sm:border-white/[0.06] overflow-x-hidden">
+      {openActivity?.campaignId === campaignId && (
+        <MovieActivityPanel key={openActivity.id} taskId={openActivity.id} onClose={completed => {
+          setOpenActivity(null);
+          if (completed) void loadMovie();
+        }} />
+      )}
       <header className="sticky top-0 z-40 px-4 py-3 bg-[#09090B]/75 backdrop-blur-2xl border-b border-white/[0.06]">
         <div className="flex items-center gap-3">
           <button
@@ -364,10 +412,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
           >
             <ArrowLeft className="w-4 h-4 text-white" />
           </button>
-          <div className="min-w-0 flex-1">
-            <p className="text-[9px] uppercase tracking-[0.2em] text-accent">Movie Hunt</p>
-            <p className="text-sm font-semibold text-white truncate">{movieTitle}</p>
-          </div>
+          <p className="min-w-0 flex-1 truncate text-sm font-semibold text-white">{movieTitle}</p>
           {joined && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-[10px] font-semibold">
               <Check className="w-3 h-3" />
@@ -378,21 +423,22 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
       </header>
 
       <div className="space-y-8">
-        <section className="relative isolate overflow-hidden min-h-[440px] sm:min-h-[500px] rounded-b-[32px]">
+        <section className="relative isolate flex min-h-[390px] flex-col justify-end overflow-hidden rounded-b-[32px] sm:min-h-[450px]">
           <div className="absolute inset-0 bg-gradient-to-br from-[#25140D] via-[#121013] to-[#07070F]" />
           {heroPosterUrl ? (
             <img
               src={heroPosterUrl}
-              alt={movieTitle}
+              alt=""
+              fetchPriority="high"
               className="absolute inset-0 w-full h-full object-cover scale-[1.015] transition-transform duration-700"
             />
           ) : (
             <div className="absolute inset-0 bg-gradient-to-br from-accent/20 via-purple-900/20 to-black" />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-[#09090B] via-[#09090B]/35 to-black/5" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#09090B] via-[#09090B]/55 to-black/10" />
           <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#09090B] to-transparent" />
           <div className="absolute top-5 right-5 w-32 h-32 rounded-full bg-orange-500/15 blur-3xl pointer-events-none" />
-          <div className="absolute left-5 right-5 bottom-8 sm:left-7 sm:right-7">
+          <div className="relative px-5 pb-8 pt-20 sm:px-7">
             <div className="flex flex-wrap items-center gap-2">
               <span className={'inline-flex items-center gap-2 px-2.5 py-1 rounded-full backdrop-blur-md border text-[9px] uppercase tracking-[0.12em] ' +
                 (movieIsActive
@@ -412,11 +458,23 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
             <h1 className="font-display text-[clamp(2.6rem,10vw,4rem)] leading-[0.9] text-white mt-4 tracking-[-0.045em] drop-shadow-[0_3px_22px_rgba(0,0,0,0.6)]">
               {movieTitle}
             </h1>
+            {(movieLanguage || movieGenre || releaseDate) && (
+              <ul aria-label="Movie details" className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-sm font-medium text-white/85">
+                {movieLanguage && <li>{movieLanguage}</li>}
+                {movieGenre && <li>{movieGenre}</li>}
+                {releaseDate && <li><time dateTime={campaign.movie_release_date ?? undefined}>{releaseDate}</time></li>}
+              </ul>
+            )}
             {campaign.title && campaign.title !== movieTitle && (
               <p className="text-sm text-white/75 mt-3 max-w-sm">{campaign.title}</p>
             )}
+            {safeTrailerUrl && (
+              <a href="#movie-trailer" className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-black">
+                <PlayCircle className="h-5 w-5" /> Watch trailer
+              </a>
+            )}
             {user && (
-              <div className="mt-5 inline-flex items-center gap-3 rounded-2xl border border-amber-200/20 bg-black/45 backdrop-blur-xl px-3.5 py-2.5 shadow-[0_12px_30px_-18px_rgba(245,158,11,0.65)]">
+              <div className={`${safeTrailerUrl ? 'ml-2 ' : ''}mt-4 inline-flex items-center gap-3 rounded-2xl border border-amber-200/20 bg-black/45 backdrop-blur-xl px-3.5 py-2.5 shadow-[0_12px_30px_-18px_rgba(245,158,11,0.65)]`}>
                 <div className="min-w-0">
                   <p className="text-[9px] uppercase tracking-[0.18em] text-amber-100/65 font-semibold">Your points in this movie</p>
                   <p className="mt-1 inline-flex items-center gap-1.5 text-xl leading-tight font-bold tracking-tight text-amber-100 tabular-nums">
@@ -431,6 +489,86 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
             )}
           </div>
         </section>
+
+        {(scanReceipt || safeTrailerUrl) && (
+          <div className="space-y-4 px-4">
+            {scanReceipt && (
+              <section role="status" className="rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-4">
+                <h2 className="flex items-center gap-2 font-semibold text-emerald-200">
+                  <Check className="h-5 w-5" /> {scanReceipt.isNew ? 'QR scan accepted' : 'You already scanned this QR'}
+                </h2>
+                {scanReceipt.pointsAwarded > 0 && <p className="mt-1 text-sm">+{scanReceipt.pointsAwarded} campaign points from this scan</p>}
+                {completedTasks.length > 0 && <ul className="mt-2 space-y-1 text-sm">
+                  {completedTasks.map(task => <li key={task.missionId}>
+                    {task.missionName} completed{task.rewardPoints > 0 ? ` · +${task.rewardPoints} points` : ''}
+                    {task.rewardEntries > 0 ? ` · +${task.rewardEntries} reward ${task.rewardEntries === 1 ? 'entry' : 'entries'}` : ''}
+                  </li>)}
+                </ul>}
+              </section>
+            )}
+            {safeTrailerUrl && (
+              <section id="movie-trailer" aria-labelledby="movie-trailer-title" className="scroll-mt-20 overflow-hidden rounded-[24px] border border-white/10 bg-bg-secondary">
+                <div className="flex items-center justify-between gap-3 px-4 py-3">
+                  <h2 id="movie-trailer-title" className="font-display text-2xl text-white">Official trailer</h2>
+                  {user && trailerTask && <button type="button" onClick={() => startMovieActivity(trailerTask.id)}
+                    className="min-h-11 rounded-xl border border-gold/30 px-3 text-xs font-semibold text-gold">Watch for task credit</button>}
+                </div>
+                {playingTrailer === safeTrailerUrl && trailerEmbedUrl ? (
+                  <iframe src={trailerEmbedUrl} title={movieTitle + ' official trailer'}
+                    className="block aspect-video w-full border-0 bg-black"
+                    allow="encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />
+                ) : playingTrailer === safeTrailerUrl && trailerIsVideoFile ? (
+                  <video src={safeTrailerUrl} controls playsInline preload="metadata" className="block aspect-video w-full bg-black"
+                    aria-label={movieTitle + ' official trailer'} />
+                ) : trailerEmbedUrl || trailerIsVideoFile ? (
+                  <button type="button" onClick={() => setPlayingTrailer(safeTrailerUrl)}
+                    className="relative isolate grid aspect-video w-full place-items-center overflow-hidden bg-zinc-900 text-white">
+                    {heroPosterUrl && <img src={heroPosterUrl} alt="" loading="lazy" className="absolute inset-0 -z-20 h-full w-full object-cover object-center" />}
+                    <span className="absolute inset-0 -z-10 bg-black/60" />
+                    <span className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-black/60 px-5 py-3 font-semibold">
+                      <PlayCircle className="h-6 w-6" /> Load trailer player
+                    </span>
+                  </button>
+                ) : (
+                  <a href={safeTrailerUrl} target="_blank" rel="noopener noreferrer"
+                    className="m-4 mt-0 inline-flex min-h-11 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-white">
+                    Open trailer <ExternalLink className="h-4 w-4" />
+                  </a>
+                )}
+              </section>
+            )}
+          </div>
+        )}
+
+        {(synopsis || directors.length > 0 || cast.length > 0) && (
+          <section aria-labelledby="movie-about-title" className="mx-4 space-y-4 rounded-[24px] border border-white/10 bg-bg-secondary p-5">
+            <h2 id="movie-about-title" className="font-display text-2xl text-white">About the movie</h2>
+            {synopsis && <div>
+              <p id="movie-synopsis" className="whitespace-pre-line text-sm leading-relaxed text-text-muted">
+                {synopsis.length > 320 && expandedSynopsis !== campaignId ? synopsis.slice(0, 320).replace(/\s+\S*$/, '') + '…' : synopsis}
+              </p>
+              {synopsis.length > 320 && (
+                <button type="button" aria-controls="movie-synopsis" aria-expanded={expandedSynopsis === campaignId}
+                  className="mt-1 min-h-11 text-sm font-semibold text-gold"
+                  onClick={() => setExpandedSynopsis(expandedSynopsis === campaignId ? null : campaignId)}>
+                  {expandedSynopsis === campaignId ? 'Read less' : 'Read more'}
+                </button>
+              )}
+            </div>}
+            {(directors.length > 0 || cast.length > 0) && (
+              <dl className="space-y-3 border-t border-white/10 pt-4 text-sm">
+                {directors.length > 0 && <div><dt className="font-semibold text-white">Directed by</dt>
+                  <dd className="mt-1 text-text-muted">{directors.join(', ')}</dd></div>}
+                {cast.length > 0 && <div><dt className="font-semibold text-white">Cast</dt>
+                  <dd className="mt-2">
+                    <ul className="flex flex-wrap gap-2">
+                      {cast.map(name => <li key={name} className="rounded-full border border-white/10 px-3 py-1.5 text-text-muted">{name}</li>)}
+                    </ul>
+                  </dd></div>}
+              </dl>
+            )}
+          </section>
+        )}
 
         {moviePosters.length > 1 && (
           <section className="px-4 -mt-3">
@@ -465,6 +603,24 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
           </section>
         )}
 
+        {stills.length > 0 && (
+          <section aria-labelledby="movie-stills-title" className="px-4">
+            <h2 id="movie-stills-title" className="mb-3 font-display text-2xl text-white">Film stills</h2>
+            <ul className="flex snap-x gap-3 overflow-x-auto pb-3">
+              {stills.map((url, index) => (
+                <li key={url} className="w-[min(78vw,320px)] shrink-0 snap-start">
+                  <a href={url} target="_blank" rel="noopener noreferrer"
+                    aria-label={`Open ${movieTitle} film still ${index + 1} in a new tab`}
+                    className="block overflow-hidden rounded-2xl border border-white/10 bg-bg-secondary focus-visible:outline focus-visible:outline-gold">
+                    <img src={url} alt={`${movieTitle} film still ${index + 1}`} loading="lazy" decoding="async"
+                      className="aspect-video w-full object-cover" />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <div className="px-4 pt-1 space-y-6">
           <section className="grid grid-cols-2 gap-3">
             <InfoTile
@@ -479,47 +635,12 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
             />
           </section>
 
-          {safeTrailerUrl && (
-            <section className="rounded-[26px] overflow-hidden bg-gradient-to-br from-white/[0.07] to-white/[0.025] border border-white/[0.09] shadow-[0_18px_50px_-30px_rgba(0,0,0,0.8)]">
-              <div className="p-4 pb-3">
-                <p className="text-[10px] uppercase tracking-[0.22em] text-orange-300 font-semibold">Official trailer</p>
-                <h2 className="font-display text-[25px] leading-none text-white mt-1 tracking-tight">Watch the trailer</h2>
-              </div>
-              {trailerEmbedUrl ? (
-                <div className="aspect-video bg-black">
-                  <iframe
-                    src={trailerEmbedUrl}
-                    title={movieTitle + ' official trailer'}
-                    className="w-full h-full border-0"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                    referrerPolicy="strict-origin-when-cross-origin"
-                    allowFullScreen
-                  />
-                </div>
-              ) : trailerIsVideoFile ? (
-                <video
-                  src={safeTrailerUrl}
-                  controls
-                  playsInline
-                  preload="metadata"
-                  className="block w-full aspect-video bg-black"
-                  aria-label={movieTitle + ' official trailer'}
-                />
-              ) : (
-                <div className="p-4 pt-0">
-                  <a
-                    href={safeTrailerUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-3 text-xs font-semibold text-white"
-                  >
-                    <PlayCircle className="w-4 h-4" />
-                    Open official trailer
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                  <p className="text-[10px] text-text-subtle mt-2">This trailer opens on its original video site.</p>
-                </div>
-              )}
+          {mysteryClues.length > 0 && (
+            <section className="rounded-2xl border border-gold/30 bg-gold/5 p-4">
+              <h2 className="font-display text-xl text-gold">Find the mystery QR</h2>
+              <ul className="mt-2 space-y-2 text-sm text-text-primary">
+                {mysteryClues.map((clue, index) => <li key={index}>{clue}</li>)}
+              </ul>
             </section>
           )}
 
@@ -543,51 +664,33 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
             </section>
           )}
 
-          <section>
-            <div className="flex items-end justify-between mb-3">
-              <div>
-                <p className="text-[10px] uppercase tracking-[0.22em] text-accent font-semibold">
-                  Hunts
-                </p>
-                <h2 className="font-display text-[23px] leading-none text-white mt-1">
-                  SMALL MOVIE MISSIONS
-                </h2>
-              </div>
-              <span className="text-[10px] text-text-subtle">
-                {missions.length} total
-              </span>
-            </div>
-
-            {activeMissions.length > 0 ? (
-              <div className="space-y-2.5">
-                {activeMissions.map((mission) => (
-                  <div
-                    key={mission.id}
-                    className="rounded-[18px] bg-bg-secondary border border-white/[0.06] p-4"
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="w-10 h-10 rounded-[12px] bg-gold/10 flex items-center justify-center flex-shrink-0">
-                        <Target className="w-4 h-4 text-gold" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-white">{mission.title}</p>
-                        <p className="text-xs text-text-muted mt-1 line-clamp-2">
-                          {mission.description}
-                        </p>
-                      </div>
-                      <span className="inline-flex items-center gap-1 text-sm font-display text-gold flex-shrink-0">
-                        <PointsIcon scope="campaign" size="xs" /> +{mission.points_reward}
+          {activityCards.length > 0 && (
+            <section aria-labelledby="movie-activities-title">
+              <h2 id="movie-activities-title" className="mb-3 font-display text-2xl text-white">Movie activities</h2>
+              <div className="grid gap-2.5">
+                {activityCards.map(mission => {
+                  const ui = mission.ui_component;
+                  const action = ui === 'movie_quiz' ? 'Take the quiz' : ui === 'engaged_referral' ? 'Invite friends'
+                    : ui === 'qr_map' ? 'View map' : 'View in Hunts';
+                  return (
+                    <button key={mission.id} type="button" onClick={() => {
+                      if (!user || !joined) { void handleJoin(); return; }
+                      if (ui === 'movie_quiz') startMovieActivity(mission.id);
+                      else if (ui === 'engaged_referral') document.getElementById('movie-invites')?.scrollIntoView();
+                      else onNavigate(ui === 'qr_map' ? 'map' : 'hunts');
+                    }} className="flex w-full items-start gap-3 rounded-[18px] border border-white/10 bg-bg-secondary p-4 text-left hover:border-gold/40">
+                      <span className="rounded-xl bg-gold/10 p-2.5 text-gold"><Target className="h-4 w-4" /></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-semibold text-white">{mission.title}</span>
+                        {mission.description && <span className="mt-1 block text-xs text-text-muted">{mission.description}</span>}
+                        <span className="mt-2 block text-xs font-semibold text-gold">{action}{mission.points_reward > 0 ? ` · +${mission.points_reward} points` : ''}</span>
                       </span>
-                    </div>
-                  </div>
-                ))}
+                    </button>
+                  );
+                })}
               </div>
-            ) : (
-              <div className="rounded-[18px] bg-bg-secondary border border-white/[0.06] p-4">
-                <p className="text-sm text-text-muted">Hunts will appear here when the campaign is activated.</p>
-              </div>
-            )}
-          </section>
+            </section>
+          )}
 
           {user && (
             <section className="rounded-[20px] bg-bg-secondary border border-white/[0.06] p-4">
@@ -633,7 +736,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
                     {activityEvents.slice(0, 5).map((event) => (
                       <div key={event.id} className="flex items-start justify-between gap-3">
                         <span className="text-xs text-text-muted">
-                          {event.event_type.replace(/[_-]+/g, ' ')}
+                          {(event.event_type ?? 'Activity').replace(/[_-]+/g, ' ')}
                         </span>
                         <span className="text-[10px] text-text-subtle whitespace-nowrap">
                           {formatDate(event.created_at)}
@@ -686,7 +789,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
             </div>
           </section>
 
-          <section className="rounded-[20px] overflow-hidden bg-gradient-to-br from-[#17151B] via-bg-secondary to-[#0D0D10] border border-accent/15">
+          <section id="movie-invites" className="scroll-mt-20 rounded-[20px] overflow-hidden bg-gradient-to-br from-[#17151B] via-bg-secondary to-[#0D0D10] border border-accent/15">
             <div className="p-4">
               <div className="flex items-start justify-between gap-4">
                 <div>
@@ -724,6 +827,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
                     <p className="text-xs text-text-muted mt-1">
                       qualified friends
                     </p>
+                    {engagedReferrals && <p className="text-xs text-text-muted mt-1">{engagedReferrals.joined} joined through your invite</p>}
                     <div className="mt-4 space-y-2">
                       <button
                         type="button"
@@ -796,7 +900,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack }: 
             <div className="rounded-[16px] bg-gold/10 border border-gold/15 px-4 py-3 flex items-center gap-3">
               <Zap className="w-4 h-4 text-gold flex-shrink-0" />
               <p className="text-xs text-gold/90">
-                You arrived through a friend's invite. Join this campaign to become a qualified referral.
+                You arrived through a friend's invite. Join this campaign and complete a campaign task to qualify.
               </p>
             </div>
           )}

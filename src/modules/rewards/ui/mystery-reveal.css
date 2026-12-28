@@ -1,0 +1,20 @@
+.mystery-reveal-scene { perspective: 380px; display: grid; place-items: center; height: 100px; }
+.mystery-reveal-prism {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  color: #fff3bb;
+  border-radius: 16px;
+  border: 1px solid #ffcd69;
+  background: linear-gradient(145deg, #815010, #2b144d 72%);
+  box-shadow: 0 0 28px #e9963655, inset 0 0 14px #ffd37547;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mystery-reveal-prism { animation: mystery-reveal-turn 850ms cubic-bezier(.18,.75,.28,1) both; }
+  @keyframes mystery-reveal-turn {
+    from { transform: translateZ(-45px) rotateY(-145deg) rotateX(35deg) scale(.65); opacity: .35; }
+    75% { transform: translateZ(16px) rotateY(12deg) rotateX(-8deg); opacity: 1; }
+    to { transform: translateZ(0) rotateY(0) rotateX(0); opacity: 1; }
+  }
+}

@@ -21,6 +21,13 @@ export interface Campaign {
   trailer_url?: string | null;
   /** Ordered poster URL list; hero_image_url remains the primary/first poster for older surfaces. */
   movie_poster_urls?: string[];
+  movie_language?: string | null;
+  movie_release_date?: string | null;
+  movie_genre?: string | null;
+  movie_synopsis?: string | null;
+  movie_directors?: string[];
+  movie_cast?: string[];
+  movie_still_urls?: string[];
   active: boolean;
   starts_at: string;
   ends_at: string;
@@ -40,6 +47,7 @@ export interface Location {
   campaign_id: string;
   name: string;
   address: string;
+  description?: string | null;
   latitude: number;
   longitude: number;
   category: string;

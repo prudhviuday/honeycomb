@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Gift, Ticket, Shirt, Star, Check, Clock, Package } from 'lucide-react';
+import { getMysteryPrizes, type MysteryPrize } from '@/modules/rewards/api/mysteryQrApi';
 import { useAuth } from '@/application/state/AuthContext';
 import { useCampaign } from '@/application/state/CampaignContext';
 import { getRewards, getRewardEntries, getRewardClaims, claimReward } from '@/modules/rewards/api/rewardsApi';
@@ -54,6 +55,20 @@ export function RewardsScreen() {
 
   useEffect(() => { void loadData(); }, [loadData, retryCount]);
 
+  const [mysteryPrizes, setMysteryPrizes] = useState<MysteryPrize[]>([]);
+  const [prizeError, setPrizeError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setMysteryPrizes([]);
+    setPrizeError(false);
+    if (activeCampaign && user) {
+      void getMysteryPrizes(activeCampaign.id).then(prizes => {
+        if (active) setMysteryPrizes(prizes);
+      }).catch(() => { if (active) setPrizeError(true); });
+    }
+    return () => { active = false; };
+  }, [activeCampaign, user, retryCount]);
+
   const handleClaim = async (reward: Reward) => {
     if (!activeCampaign || !user || !campaignUser) return;
     if (!canClaimReward(campaignUser.points, reward)) return;
@@ -102,6 +117,19 @@ export function RewardsScreen() {
 
   return (
     <div className="px-5 pt-12 pb-8 animate-fade-in">
+      {prizeError && <button type="button" className="mb-4 text-sm text-gold" onClick={() => setRetryCount(value => value + 1)}>Retry loading mystery prizes</button>}
+      {mysteryPrizes.length > 0 && (
+        <section aria-label="Mystery prizes" className="mb-6 space-y-3">
+          <h2 className="font-display text-xl text-text-primary">Mystery prizes</h2>
+          {mysteryPrizes.map(prize => (
+            <article key={prize.id} className="rounded-xl border border-gold/20 p-4">
+              <h3 className="font-semibold text-gold">{prize.prize}</h3>
+              <p className="my-1 whitespace-pre-line text-sm text-text-muted">{prize.fulfilled_at ? 'Collected' : prize.instructions}</p>
+              {!prize.fulfilled_at && <p className="break-all text-xs text-text-primary">Staff ticket <code>{prize.id}</code></p>}
+            </article>
+          ))}
+        </section>
+      )}
       {/* Title */}
       <p className="text-[10px] text-accent-bright uppercase tracking-[0.24em] font-semibold mb-1">Your haul</p>\n      <h1 className="font-display text-[36px] text-text-primary leading-none tracking-[-0.02em] mb-1">REWARDS</h1>
       <p className="text-xs text-text-muted mb-8">Points and prizes are specific to the selected movie campaign.</p>

@@ -173,7 +173,6 @@ function applyHeatmapControls(
       GENERAL_HEAT_LAYER,
       "heatmap-radius",
       buildRadiusExpression(radiusScale, zoomRadiusGrowth, 20),
-      { duration: 0 },
     );
   }
   if (map.getLayer(CAMPAIGN_HEAT_LAYER)) {
@@ -181,7 +180,6 @@ function applyHeatmapControls(
       CAMPAIGN_HEAT_LAYER,
       "heatmap-radius",
       buildRadiusExpression(radiusScale, zoomRadiusGrowth, 18),
-      { duration: 0 },
     );
   }
 }
