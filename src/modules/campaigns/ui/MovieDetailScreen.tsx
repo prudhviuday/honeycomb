@@ -40,6 +40,7 @@ import type { ReferralCode, Referral, Campaign, ActivityEvent, PointTransaction 
 import { getActivityEvents, getPointTransactions } from '@/application/api/legacyApi';
 import { PointsIcon } from '@/components/points/PointsIndicator';
 import { MovieActivityPanel } from '@/modules/hunts/ui/MovieActivityPanel';
+import { formatMovieReleaseDate } from '@/modules/campaigns/logic/moviePresentation';
 import type { ScanResult } from '@/modules/qr/api/qrApi';
 import type { Tab } from '@/app/AppShell';
 
@@ -116,6 +117,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack, on
     return () => { active = false; };
   }, [campaignId]);
   const [selectedPosterUrl, setSelectedPosterUrl] = useState<string | null>(null);
+  const [expandedSynopsis, setExpandedSynopsis] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [playingTrailer, setPlayingTrailer] = useState<string | null>(null);
   const [openActivity, setOpenActivity] = useState<{ campaignId: string; id: string } | null>(null);
@@ -300,6 +302,13 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack, on
     ? selectedPosterUrl
     : moviePosters[0] || campaign.hero_image_url || '';
   const movieIsActive = campaign.movie_active !== false;
+  const releaseDate = formatMovieReleaseDate(campaign.movie_release_date);
+  const movieLanguage = campaign.movie_language?.trim();
+  const movieGenre = campaign.movie_genre?.trim();
+  const synopsis = campaign.movie_synopsis?.trim();
+  const directors = campaign.movie_directors ?? [];
+  const cast = campaign.movie_cast ?? [];
+  const stills = campaign.movie_still_urls ?? [];
   const trailerUrl = String(campaign.trailer_url ?? '').trim();
   const safeTrailerUrl = isSafeHttpUrl(trailerUrl) ? trailerUrl : '';
   const trailerEmbedUrl = safeTrailerUrl ? buildTrailerEmbedUrl(safeTrailerUrl) : null;
@@ -449,6 +458,13 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack, on
             <h1 className="font-display text-[clamp(2.6rem,10vw,4rem)] leading-[0.9] text-white mt-4 tracking-[-0.045em] drop-shadow-[0_3px_22px_rgba(0,0,0,0.6)]">
               {movieTitle}
             </h1>
+            {(movieLanguage || movieGenre || releaseDate) && (
+              <ul aria-label="Movie details" className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-sm font-medium text-white/85">
+                {movieLanguage && <li>{movieLanguage}</li>}
+                {movieGenre && <li>{movieGenre}</li>}
+                {releaseDate && <li><time dateTime={campaign.movie_release_date ?? undefined}>{releaseDate}</time></li>}
+              </ul>
+            )}
             {campaign.title && campaign.title !== movieTitle && (
               <p className="text-sm text-white/75 mt-3 max-w-sm">{campaign.title}</p>
             )}
@@ -524,6 +540,36 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack, on
           </div>
         )}
 
+        {(synopsis || directors.length > 0 || cast.length > 0) && (
+          <section aria-labelledby="movie-about-title" className="mx-4 space-y-4 rounded-[24px] border border-white/10 bg-bg-secondary p-5">
+            <h2 id="movie-about-title" className="font-display text-2xl text-white">About the movie</h2>
+            {synopsis && <div>
+              <p id="movie-synopsis" className="whitespace-pre-line text-sm leading-relaxed text-text-muted">
+                {synopsis.length > 320 && expandedSynopsis !== campaignId ? synopsis.slice(0, 320).replace(/\s+\S*$/, '') + '…' : synopsis}
+              </p>
+              {synopsis.length > 320 && (
+                <button type="button" aria-controls="movie-synopsis" aria-expanded={expandedSynopsis === campaignId}
+                  className="mt-1 min-h-11 text-sm font-semibold text-gold"
+                  onClick={() => setExpandedSynopsis(expandedSynopsis === campaignId ? null : campaignId)}>
+                  {expandedSynopsis === campaignId ? 'Read less' : 'Read more'}
+                </button>
+              )}
+            </div>}
+            {(directors.length > 0 || cast.length > 0) && (
+              <dl className="space-y-3 border-t border-white/10 pt-4 text-sm">
+                {directors.length > 0 && <div><dt className="font-semibold text-white">Directed by</dt>
+                  <dd className="mt-1 text-text-muted">{directors.join(', ')}</dd></div>}
+                {cast.length > 0 && <div><dt className="font-semibold text-white">Cast</dt>
+                  <dd className="mt-2">
+                    <ul className="flex flex-wrap gap-2">
+                      {cast.map(name => <li key={name} className="rounded-full border border-white/10 px-3 py-1.5 text-text-muted">{name}</li>)}
+                    </ul>
+                  </dd></div>}
+              </dl>
+            )}
+          </section>
+        )}
+
         {moviePosters.length > 1 && (
           <section className="px-4 -mt-3">
             <div className="flex items-end justify-between mb-3">
@@ -554,6 +600,24 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack, on
                 </button>
               ))}
             </div>
+          </section>
+        )}
+
+        {stills.length > 0 && (
+          <section aria-labelledby="movie-stills-title" className="px-4">
+            <h2 id="movie-stills-title" className="mb-3 font-display text-2xl text-white">Film stills</h2>
+            <ul className="flex snap-x gap-3 overflow-x-auto pb-3">
+              {stills.map((url, index) => (
+                <li key={url} className="w-[min(78vw,320px)] shrink-0 snap-start">
+                  <a href={url} target="_blank" rel="noopener noreferrer"
+                    aria-label={`Open ${movieTitle} film still ${index + 1} in a new tab`}
+                    className="block overflow-hidden rounded-2xl border border-white/10 bg-bg-secondary focus-visible:outline focus-visible:outline-gold">
+                    <img src={url} alt={`${movieTitle} film still ${index + 1}`} loading="lazy" decoding="async"
+                      className="aspect-video w-full object-cover" />
+                  </a>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
 

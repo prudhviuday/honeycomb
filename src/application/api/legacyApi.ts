@@ -1,3 +1,4 @@
+import { movieStillUrls, movieTextList } from '@/modules/campaigns/logic/moviePresentation';
 import { supabase } from './supabase';
 import { registerActivity } from '@/modules/analytics/api/analyticsApi';
 import type {
@@ -178,6 +179,13 @@ function mapCampaignRow(row: any): Campaign {
     movie_active: movie?.active !== false,
     trailer_url: movie?.trailer_url || row.media_url || '',
     movie_poster_urls: moviePosterUrls,
+    movie_language: movie?.language ?? null,
+    movie_release_date: movie?.release_date ?? null,
+    movie_genre: movie?.genre ?? null,
+    movie_synopsis: movie?.synopsis ?? null,
+    movie_directors: movieTextList(movie?.directors),
+    movie_cast: movieTextList(movie?.cast_names),
+    movie_still_urls: movieStillUrls(movie?.still_urls),
   };
 }
 
@@ -205,20 +213,26 @@ export async function getActiveCampaigns(): Promise<Campaign[]> {
 }
 
 export async function getCampaign(
-  id: string
+  id: string,
+  { includeMovieDetails = false }: { includeMovieDetails?: boolean } = {},
 ): Promise<Campaign | null> {
-  let result = await supabase
-    .from('campaigns')
-    .select('*, movies(title, poster_url, poster_urls, trailer_url, active)')
-    .eq('id', id)
-    .maybeSingle();
+  const selectCampaign = (columns: string) => supabase
+    .from('campaigns').select(`*, movies(${columns})`).eq('id', id).maybeSingle();
 
+  let movieColumns = 'title, poster_url, trailer_url, active';
+  if (includeMovieDetails) movieColumns += ', language, release_date';
+  let details = includeMovieDetails ? ', synopsis, genre, directors, cast_names, still_urls' : '';
+  const posterColumn = ', poster_urls';
+  let result = await selectCampaign(movieColumns + posterColumn + details);
+  if (result.error && includeMovieDetails && /\b(synopsis|genre|directors|cast_names|still_urls)\b/i.test(result.error.message)) {
+    details = '';
+    result = await selectCampaign(movieColumns + posterColumn);
+  }
   if (result.error && /poster_urls/i.test(result.error.message)) {
-    result = await supabase
-      .from('campaigns')
-      .select('*, movies(title, poster_url, trailer_url, active)')
-      .eq('id', id)
-      .maybeSingle();
+    result = await selectCampaign(movieColumns + details);
+    if (result.error && details && /\b(synopsis|genre|directors|cast_names|still_urls)\b/i.test(result.error.message)) {
+      result = await selectCampaign(movieColumns);
+    }
   }
 
   if (result.error) throw result.error;
