@@ -4,7 +4,7 @@
 
 drop function if exists public.create_promotion_qr(uuid, text, uuid, uuid, uuid, text);
 
-create function public.create_promotion_qr(
+create or replace function public.create_promotion_qr(
   p_campaign_id uuid,
   p_purpose text,
   p_venue_id uuid default null,
@@ -121,7 +121,7 @@ grant execute on function public.create_promotion_qr(uuid, text, uuid, uuid, uui
 
 drop function if exists public.admin_create_friend_invite_qr(uuid, uuid, text);
 
-create function public.admin_create_friend_invite_qr(
+create or replace function public.admin_create_friend_invite_qr(
   p_campaign_id uuid,
   p_inviter_user_id uuid,
   p_referral_code text default null,

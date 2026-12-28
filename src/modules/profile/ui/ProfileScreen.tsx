@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { User as UserIcon, Mail, MapPin, LogOut, ChevronRight, Award, Share2, Pencil, Gift, Sparkles } from 'lucide-react';
 import type { Tab } from '@/app/AppShell';
 import type { Campaign } from '@/types';
@@ -8,6 +8,7 @@ import { signOut, upsertProfile } from '@/modules/profile/api/profileApi';
 import { getDisplayName, normalizeProfileInput } from '@/modules/profile/logic/profileLogic';
 import { registerActivity } from '@/modules/analytics/api/analyticsApi';
 import { PointsIcon } from '@/components/points/PointsIndicator';
+import { FanTierDetailsModal } from '@/modules/home/ui/FanTierDetailsModal';
 import { ProfileEditModal } from '@/modules/profile/ui/ProfileEditModal';
 
 interface Props {
@@ -19,6 +20,8 @@ export function ProfileScreen({ onNavigate, onOpenMovie }: Props) {
   const { user, profile } = useAuth();
   const { activeCampaign, overallPoints, overallPointsLoading: pointsLoading } = useCampaign();
   const [editing, setEditing] = useState(false);
+  const [showAchievements, setShowAchievements] = useState(false);
+  const closeAchievements = useCallback(() => setShowAchievements(false), []);
   const handleSignOut = async () => { await signOut(); };
 
   const handleSaveProfile = async (data: { display_name: string; city: string }) => {
@@ -94,7 +97,7 @@ export function ProfileScreen({ onNavigate, onOpenMovie }: Props) {
       {/* Menu */}
       <div className="space-y-px mb-8">
         <MenuRow icon={Gift} label="My Rewards" onClick={() => onNavigate?.('rewards')} />
-        <MenuRow icon={Award} label="Achievements" onClick={() => onNavigate?.('home')} />
+        <MenuRow icon={Award} label="Achievements" onClick={() => setShowAchievements(true)} />
         <MenuRow
           icon={Share2}
           label="Refer Friends"
@@ -120,6 +123,8 @@ export function ProfileScreen({ onNavigate, onOpenMovie }: Props) {
         <span className="font-display text-xs text-gold/60">BADGER</span>
         <span className="text-[9px] text-text-subtle uppercase tracking-[0.2em] ml-1">Media</span>
       </div>
+
+      {showAchievements && <FanTierDetailsModal points={overallPoints} onClose={closeAchievements} />}
 
       {editing && (
         <ProfileEditModal

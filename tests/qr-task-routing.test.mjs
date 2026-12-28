@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { recordedQrScanVerifier } from "../supabase/functions/_shared/verification/verifiers/recorded-qr-scan.ts";
 import { buildMapFeatures } from "../src/modules/maps/logic/mapData.ts";
@@ -49,6 +49,12 @@ test("the QR verifier restricts evidence to accepted scans by the campaign membe
 async function migration(name) {
   return readFile(new URL("../supabase/migrations/" + name, import.meta.url), "utf8");
 }
+
+test("Supabase migration versions are unique", async () => {
+  const files = await readdir(new URL("../supabase/migrations/", import.meta.url));
+  const versions = files.filter(name => name.endsWith(".sql")).map(name => name.split("_")[0]);
+  assert.equal(new Set(versions).size, versions.length);
+});
 
 test("campaign scan, quiz, trailer and referral rewards use distinct verified evidence and safe retries", async () => {
   const { PGlite } = await import("@electric-sql/pglite");
@@ -104,7 +110,7 @@ test("campaign scan, quiz, trailer and referral rewards use distinct verified ev
     await db.exec(await migration("20261018180000_movie_first_scan_bonus.sql"));
     await db.exec("REVOKE EXECUTE ON FUNCTION public.process_scan(uuid, text) FROM PUBLIC; GRANT EXECUTE ON FUNCTION public.process_scan(uuid, text) TO authenticated;");
     await db.exec(await migration("20261019130000_configurable_task_verification.sql"));
-    const routing = await migration("20261227090000_route_configured_qr_tasks_through_verifier.sql");
+    const routing = await migration("20261227090002_route_configured_qr_tasks_through_verifier.sql");
     await db.exec(routing);
     await db.exec(routing);
     const scanEvidence = await migration("20261227140000_return_accepted_scan_id_for_task_verification.sql");
@@ -318,30 +324,77 @@ test("campaign scan, quiz, trailer and referral rewards use distinct verified ev
       [referralTask]), { grants: 1, points: 40 });
 
     await db.exec(await migration("20261227180000_mystery_qr_drops.sql"));
-    const [secretQr, secretDrop] = [91, 92].map(uuid);
+    await db.exec(await migration("20261227200000_complete_mystery_qr_setup.sql"));
+    const adminQrMigration = await migration("20261227090001_require_campaign_location_for_admin_qr.sql");
+    await db.exec(adminQrMigration);
+    await db.exec(adminQrMigration);
+    const place = uuid(91);
+    const venue = uuid(92);
     await db.exec(`
-      INSERT INTO qr_codes(id,campaign_id,short_code,purpose) VALUES ('${secretQr}','${campaignId}','SECRET','general');
-      INSERT INTO mystery_qr_drops(id,campaign_id,qr_id,clue,prize,instructions,remaining,starts_at,ends_at)
-      VALUES ('${secretDrop}','${campaignId}','${secretQr}','Look for the blue lantern','Film tote','Collect at the booth',1,
-        now() - interval '1 minute',now() + interval '1 hour');
+      ALTER TABLE qr_codes ALTER COLUMN id SET DEFAULT gen_random_uuid();
+      ALTER TABLE locations ADD COLUMN name text, ADD COLUMN venue_id uuid;
+      ALTER TABLE interaction_sources ALTER COLUMN id SET DEFAULT gen_random_uuid();
+      ALTER TABLE interaction_sources ADD COLUMN description text, ADD COLUMN reward_entries integer, ADD COLUMN metadata jsonb;
+      INSERT INTO locations(id,campaign_id,category,is_active,name,venue_id)
+        VALUES ('${place}','${campaignId}','vendor',true,'Public campaign pin','${venue}');
+      INSERT INTO qr_codes(id,campaign_id,short_code,purpose) VALUES ('${uuid(93)}','${campaignId}','LEGACY','general');
+      INSERT INTO scans (campaign_id,user_id,qr_id,status)
+        VALUES ('${campaignId}','${userId}','${uuid(93)}','accepted');
+      CREATE OR REPLACE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql AS 'SELECT true';
     `);
+    const makeQr = async (purpose) => {
+      const { code } = await readFirst(
+        "SELECT public.create_promotion_qr($1,$2,p_location_id=>$3) AS code", [campaignId, purpose, place],
+      );
+      return readFirst("SELECT id,venue_id,interaction_source_id,public_code FROM qr_codes WHERE public_code=$1", [code]);
+    };
+    const generalQr = await makeQr("general");
+    const vendorQr = await makeQr("vendor");
+    assert.equal(generalQr.venue_id, venue);
+    assert.ok(generalQr.interaction_source_id);
+    const createDrop = (qr) => readFirst(`
+      SELECT public.create_mystery_qr_drop(
+        $1,$2,'Look for the blue lantern','Film tote','Collect at the booth',1,
+        now() + interval '1 minute',now() + interval '1 hour') AS id
+    `, [campaignId, qr]);
+    await assert.rejects(createDrop(vendorQr.id), /active General QR/);
+    await assert.rejects(createDrop(uuid(93)), /unused QR/);
+    const { id: secretDrop } = await createDrop(generalQr.id);
+    await assert.rejects(createDrop(generalQr.id), { code: "23505" });
+    assert.deepEqual(await readFirst("SELECT venue_id,interaction_source_id FROM qr_codes WHERE id=$1",[generalQr.id]),
+      { venue_id: null, interaction_source_id: null });
+    assert.deepEqual(await readFirst("SELECT location_id FROM interaction_sources WHERE id=$1",[generalQr.interaction_source_id]),
+      { location_id: place });
+    assert.deepEqual(await readFirst("SELECT venue_id FROM qr_codes WHERE id=$1",[vendorQr.id]), { venue_id: venue });
+    await db.exec("CREATE OR REPLACE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql AS 'SELECT false'");
+    const secretCode = generalQr.public_code;
+    await asFan(firstFan);
+    await assert.rejects(scan(secretCode), { code: "HB001" });
+    await db.query("UPDATE mystery_qr_drops SET starts_at=now()-interval '1 minute', active=false WHERE id=$1",[secretDrop]);
+    await assert.rejects(scan(secretCode), { code: "HB001" });
+    assert.deepEqual(await readFirst("SELECT use_count FROM qr_codes WHERE id=$1",[generalQr.id]), { use_count: 0 });
+    assert.deepEqual(await readFirst("SELECT count(*)::int AS scans FROM scans WHERE qr_id=$1",[generalQr.id]), { scans: 0 });
+    await db.query("UPDATE mystery_qr_drops SET active=true WHERE id=$1",[secretDrop]);
     const clues = () => db.query("SELECT public.get_mystery_qr_clues($1) AS clue", [campaignId]);
     const mysteryResult = async (id) => (await readFirst("SELECT public.get_mystery_qr_result($1) AS result",[id])).result;
     const prizes = async () => (await db.query("SELECT * FROM public.get_my_mystery_prizes($1)",[campaignId])).rows;
     assert.deepEqual((await clues()).rows, [{ clue: "Look for the blue lantern" }]);
     await asFan(firstFan);
-    const winningScan = await scan("SECRET");
+    const winningScan = await scan(secretCode);
     assert.deepEqual(await mysteryResult(winningScan.scanId), { won: true, prize: "Film tote" });
-    assert.equal((await scan("SECRET")).scanId, winningScan.scanId);
+    assert.equal((await scan(secretCode)).scanId, winningScan.scanId);
     const [ticket] = await prizes();
     assert.equal(ticket.instructions, "Collect at the booth");
     assert.equal((await prizes()).length, 1);
     await assert.rejects(db.query("SELECT public.fulfill_mystery_qr_prize($1)",[ticket.id]), { code: "42501" });
     await asFan(secondFan);
-    const soldOutScan = await scan("SECRET");
+    const soldOutScan = await scan(secretCode);
     assert.deepEqual(await mysteryResult(soldOutScan.scanId), { won: false, prize: null });
     assert.equal(await mysteryResult(winningScan.scanId), null, "Fans cannot read another fan's result");
     assert.deepEqual(await prizes(), []);
+    await db.query("UPDATE mystery_qr_drops SET ends_at=now() WHERE id=$1",[secretDrop]);
+    await asFan(thirdFan);
+    await assert.rejects(scan(secretCode), { code: "HB001" });
     assert.deepEqual((await clues()).rows, []);
     assert.equal((await readFirst("SELECT remaining FROM mystery_qr_drops WHERE id=$1",[secretDrop])).remaining, 0);
     assert.equal((await readFirst("SELECT count(*)::int AS total FROM mystery_qr_results WHERE drop_id=$1 AND won",[secretDrop])).total, 1);

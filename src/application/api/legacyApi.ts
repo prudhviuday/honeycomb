@@ -1354,6 +1354,17 @@ export async function processScan(
   });
 
   if (error) {
+    if (error.code === 'HB001') {
+      return {
+        success: false,
+        message: 'This mystery drop is currently closed. Check the movie page for its clue and try again when the drop is open.',
+        pointsAwarded: 0,
+        sourceName: '',
+        sourceType: '',
+        isNew: false,
+        campaignId,
+      };
+    }
     throw error;
   }
 

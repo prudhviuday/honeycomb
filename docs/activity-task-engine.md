@@ -83,7 +83,7 @@ HoneyBadgerAdmin fetches labels/descriptions from `complete-task`'s registry cat
 
 The `recorded_qr_scan` verifier checks the exact accepted scan returned by `process_scan`. Only scans marked by the trusted RPC can earn configured task credit. Older or directly written rows have no such marker. The verifier requires the scan to belong to the signed-in fan and the task campaign, fall inside the verification window, and satisfy the configured QR, venue, purpose or hunt rules. An accepted scan can advance several matching tasks, with one idempotency key per task, fan and scan. On completion, the RPC awards configured points and reward entries once. Claiming a reward remains a separate flow.
 
-If verification is interrupted, scanning the same active code again can return the original accepted scan ID without granting scan points again. Retry still follows the per-task lookback window, which defaults to 120 seconds. This path has no automatic background retry. Install both QR task routing and accepted scan ID migrations and deploy the matching `complete-task` function before enabling configured QR tasks.
+If verification is interrupted, scanning the same active code again can return the original accepted scan ID without granting scan points again. Retry still follows the per-task lookback window, which defaults to 120 seconds. This path has no automatic background retry. Install QR task routing (`20261227090002_route_configured_qr_tasks_through_verifier.sql`) and the accepted scan ID migration and deploy the matching `complete-task` function before enabling configured QR tasks.
 
 ### Vendor hunts and VR booths
 
@@ -104,8 +104,8 @@ Apply the verified campaign activities and trailer/quiz migrations after vendor 
 
 ### Mystery QR drops
 
-Apply `20261227180000_mystery_qr_drops.sql` after the campaign activity migrations, then deploy the matching fan and admin apps. In QR Manager prepare an unused, active General QR without a mapped interaction source or venue. In Activity & Tasks, open Mystery QR drops and enter its record ID, clue, prize stock, collection instructions and release window. Print the QR at the hidden location.
+Apply the mystery-drop migration and `20261227200000_complete_mystery_qr_setup.sql`, then deploy the matching fan and admin apps. In QR Manager create a dedicated, unused active General QR. If QR Manager requires a location, pick an existing campaign pin as a placeholder. Keep the hidden location out of the map. In Activity & Tasks, open Mystery QR drops and enter the QR record ID, clue, prize stock, collection instructions and release window. Saving the drop disconnects that QR from the placeholder pin and venue. Print the code only after the drop is saved.
 
 The movie page publishes only clues. The accepted scan transaction locks the drop and reserves one prize per fan while stock lasts. The scan overlay announces a win or sold-out result. Rewards keeps the collection ticket even if the fan closes the reveal. Staff check the ticket against Admin and mark it collected once. A photographed QR can still be shared, so use this printed-code flow for suitable prizes.
 
-In staging, try two fans for the last prize, a replay of the winning scan, an expired or paused drop, an unrelated QR, cross-account prize access and a repeated fulfillment attempt. Also check the reveal with reduced motion enabled.
+In staging, try two fans for the last prize, a replay of the winning scan, a scan before opening and then again after opening, a paused or expired drop, an unrelated QR, cross-account prize access and a repeated fulfillment attempt. Also check the reveal with reduced motion enabled.
