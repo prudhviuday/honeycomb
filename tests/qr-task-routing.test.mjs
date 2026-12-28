@@ -345,7 +345,7 @@ test("campaign scan, quiz, trailer and referral rewards use distinct verified ev
     assert.deepEqual((await clues()).rows, []);
     assert.equal((await readFirst("SELECT remaining FROM mystery_qr_drops WHERE id=$1",[secretDrop])).remaining, 0);
     assert.equal((await readFirst("SELECT count(*)::int AS total FROM mystery_qr_results WHERE drop_id=$1 AND won",[secretDrop])).total, 1);
-    await db.exec("CREATE OR REPLACE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql AS $ SELECT true $");
+    await db.exec("CREATE OR REPLACE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql AS 'SELECT true'");
     const collect = () => readFirst("SELECT public.fulfill_mystery_qr_prize($1) AS collected",[ticket.id]);
     assert.equal((await collect()).collected, true);
     assert.equal((await collect()).collected, false);
