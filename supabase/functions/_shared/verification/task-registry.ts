@@ -11,7 +11,13 @@ export type TaskVerificationMethod = Omit<TaskVerifierDefinition, "verify">;
 export function getTaskVerifier(key: string): TaskVerifierDefinition | null { return taskVerifiers[key] ?? null; }
 export function getTaskVerificationCatalog() {
   return {
-    methods: Object.values(taskVerifiers).map(({ verify: _verify, ...definition }) => definition),
+    methods: Object.values(taskVerifiers).map((definition): TaskVerificationMethod => ({
+      key: definition.key,
+      label: definition.label,
+      description: definition.description,
+      uiComponents: definition.uiComponents,
+      requiredEventTypeCode: definition.requiredEventTypeCode,
+    })),
     modes: [
       { key: "event_progress", label: "Trusted event progress", description: "Existing trusted app/server events advance this task; manual completion claims are rejected." },
       { key: "trailer_watch", label: "In-app trailer watch", description: "Timed playback of the campaign movie's direct video file." },

@@ -90,7 +90,7 @@ export function RewardsScreen() {
       });
       await refreshCampaignUser();
       await loadData();
-    } catch (err) {
+    } catch {
       void registerActivity({
         eventType: 'reward_claim_failed',
         campaignId: activeCampaign.id,

@@ -60,35 +60,6 @@ function buildHeatmapGeoJSON(points: HeatmapPoint[]): GeoJSON.FeatureCollection 
   };
 }
 
-type ScanWithCoordinates = Scan & {
-  latitude?: number | null;
-  longitude?: number | null;
-};
-
-function buildActivityGeoJSON(scans: Scan[]): GeoJSON.FeatureCollection {
-  const scansWithCoordinates = scans as ScanWithCoordinates[];
-  return {
-    type: "FeatureCollection",
-    features: scansWithCoordinates
-      .filter(
-        (scan) =>
-          scan.latitude != null &&
-          scan.longitude != null &&
-          Number.isFinite(Number(scan.latitude)) &&
-          Number.isFinite(Number(scan.longitude)),
-      )
-      .map((scan, index) => ({
-        type: "Feature" as const,
-        id: scan.id || `scan-${index}`,
-        geometry: {
-          type: "Point" as const,
-          coordinates: [Number(scan.longitude), Number(scan.latitude)],
-        },
-        properties: { points: 1, scanId: scan.id },
-      })),
-  };
-}
-
 const GENERAL_INTENSITY_STOPS: Array<[number, number]> = [
   [0, 0.75], [2, 0.75], [5, 0.95], [8, 1.2], [11, 1.45], [14, 1.7], [18, 2.0],
 ];
@@ -523,7 +494,7 @@ export function MapLibreMap({
           maplibregl.GeoJSONSource | undefined
       )?.setData(buildHeatmapGeoJSON(campaignHeatmap));
     };
-    if (Boolean(map.getSource(GENERAL_HEAT_SOURCE))) update();
+    if (map.getSource(GENERAL_HEAT_SOURCE)) update();
     else map.once("load", update);
     return () => {
       map.off("load", update);
@@ -554,7 +525,7 @@ export function MapLibreMap({
         ),
       );
     };
-    if (Boolean(map.getSource(GENERAL_HEAT_SOURCE))) addMarkers();
+    if (map.getSource(GENERAL_HEAT_SOURCE)) addMarkers();
     else map.once("load", addMarkers);
     return () => {
       map.off("load", addMarkers);
@@ -593,7 +564,7 @@ export function MapLibreMap({
       });
     };
 
-    if (Boolean(map.getSource(GENERAL_HEAT_SOURCE))) centerOnUser();
+    if (map.getSource(GENERAL_HEAT_SOURCE)) centerOnUser();
     else map.once("load", centerOnUser);
 
     return () => {
@@ -603,7 +574,7 @@ export function MapLibreMap({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !userLocation || !Boolean(map.getSource(GENERAL_HEAT_SOURCE)))
+    if (!map || !userLocation || !map.getSource(GENERAL_HEAT_SOURCE))
       return;
 
     map.flyTo({
@@ -623,7 +594,7 @@ export function MapLibreMap({
       campaignHeatmap.forEach((p) => bounds.extend([p.longitude, p.latitude]));
       map.fitBounds(bounds, { padding: 40, maxZoom: 14, duration: 400 });
     };
-    if (Boolean(map.getSource(GENERAL_HEAT_SOURCE))) fit();
+    if (map.getSource(GENERAL_HEAT_SOURCE)) fit();
     else map.once("load", fit);
     return () => {
       map.off("load", fit);
@@ -653,7 +624,7 @@ export function MapLibreMap({
       }
     };
 
-    if (Boolean(map.getSource(GENERAL_HEAT_SOURCE))) fit();
+    if (map.getSource(GENERAL_HEAT_SOURCE)) fit();
     else map.once("load", fit);
 
     return () => {

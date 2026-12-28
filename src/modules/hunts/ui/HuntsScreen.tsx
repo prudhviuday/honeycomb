@@ -4,7 +4,6 @@ import { useAuth } from '@/application/state/AuthContext';
 import { useCampaign } from '@/application/state/CampaignContext';
 import { getCampaignDashboard, type CampaignDashboard } from '@/modules/hunts/api/huntsApi';
 import { summarizeHunt } from '@/modules/hunts/logic/huntLogic';
-import { registerActivity } from '@/modules/analytics/api/analyticsApi';
 import { PointsBadge, PointsIcon } from '@/components/points/PointsIndicator';
 import type { Tab } from '@/app/AppShell';
 import type { Campaign } from '@/types';

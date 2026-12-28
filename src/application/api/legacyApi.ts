@@ -161,7 +161,28 @@ export async function upsertProfile(
    CAMPAIGNS
    ============================================================ */
 
-function mapCampaignRow(row: any): Campaign {
+type MovieRow = {
+  title?: string | null;
+  poster_url?: string | null;
+  poster_urls?: unknown;
+  trailer_url?: string | null;
+  active?: boolean | null;
+  language?: string | null;
+  release_date?: string | null;
+  genre?: string | null;
+  synopsis?: string | null;
+  directors?: unknown;
+  cast_names?: unknown;
+  still_urls?: unknown;
+};
+
+type CampaignRow = Pick<Campaign, 'id' | 'description' | 'active' | 'starts_at' | 'ends_at' | 'created_at'> & {
+  name?: string | null;
+  media_url?: string | null;
+  movies?: MovieRow | MovieRow[] | null;
+};
+
+function mapCampaignRow(row: CampaignRow): Campaign {
   const movie = Array.isArray(row.movies) ? row.movies[0] : row.movies;
   const storedPosterUrls = Array.isArray(movie?.poster_urls)
     ? movie.poster_urls.filter((value: unknown): value is string => typeof value === 'string' && value.trim().length > 0)
@@ -236,7 +257,8 @@ export async function getCampaign(
   }
 
   if (result.error) throw result.error;
-  return result.data ? asAppType<Campaign>(mapCampaignRow(result.data)) : null;
+  // The query's optional columns are selected at runtime.
+  return result.data ? mapCampaignRow(asAppType<CampaignRow>(result.data)) : null;
 }
 
 /* ============================================================
@@ -909,7 +931,7 @@ export async function getRewards(
 
   if (error) throw error;
 
-  const mapped = (data || []).map((row: any) => ({
+  const mapped = (data || []).map((row) => ({
     ...row,
     // The live rewards table stores the display label in "name" and
     // inventory in "inventory"; the UI uses "title" and "stock".
@@ -996,17 +1018,9 @@ export async function getRewardClaims(
 }
 
 export function calculateEntryTotal(
-  entries: RewardEntry[]
+  entries: { entries?: number | null; entry_count?: number | null }[]
 ): number {
-  return entries.reduce(
-    (sum, entry) =>
-      sum + Number(
-        (entry as any).entries ??
-        (entry as any).entry_count ??
-        0
-      ),
-    0
-  );
+  return entries.reduce((sum, entry) => sum + Number(entry.entries ?? entry.entry_count ?? 0), 0);
 }
 
 /* ============================================================

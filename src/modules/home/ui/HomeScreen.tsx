@@ -3,7 +3,7 @@ import useEmblaCarousel from 'embla-carousel-react';
 import {
   Zap, MapPin, Trophy, Flame, ScanLine, Award, Gift,
   ChevronRight, ChevronDown, Check, Star, Target, X, Ticket, Clapperboard, Clock, Crown,
-  Film, CalendarDays, ShoppingBag, Sparkles, Medal, MapPinned, Gamepad2,
+  Film, MapPinned,
 } from 'lucide-react';
 import { useAuth } from '@/application/state/AuthContext';
 import { useCampaign } from '@/application/state/CampaignContext';
@@ -345,12 +345,6 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
   const levelProgress = level >= LEVEL_NAMES.length ? 100 : points % 100;
   const challengesToNextReward = Math.max(0, 3 - (scanCount % 3));
 
-  const nextReward = dashboard.rewards
-    .filter((r) => r.points_required > points)
-    .sort((a, b) => a.points_required - b.points_required)[0];
-  const closestReward = nextReward ?? dashboard.rewards[0];
-  const claimableCount = dashboard.rewards.filter((r) => points >= r.points_required).length;
-
   const scannedSourceIds = new Set(dashboard.scans.map((s) => s.interaction_source_id));
   const nearbyChallenges = dashboard.locations
     .map((loc) => {
@@ -411,8 +405,6 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
   const allBadges = dashboard.badges;
   const displayName = profile?.display_name || user?.email?.split('@')[0] || 'Player';
   const locationLabel = profile?.city || 'Chennai';
-
-  const safeMovieIndex = Math.min(movieIndex, Math.max(movies.length - 1, 0));
 
   const scrollToSection = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1103,13 +1095,12 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                         <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-white/50">The leaderboard</p>
                         <span className="text-[10px] tabular-nums text-white/30">{boardRemainingEntries.length} {boardRemainingEntries.length === 1 ? 'player' : 'players'}</span>
                       </div>
-                      {boardRemainingEntries.map((entry, index) => (
+                      {boardRemainingEntries.map((entry) => (
                         <LeaderboardListRow
                           key={entry.id}
                           entry={entry}
                           isMe={false}
                           scope={boardScope}
-                          index={index}
                         />
                       ))}
                     </div>
@@ -1352,12 +1343,10 @@ function LeaderboardListRow({
   entry,
   isMe,
   scope,
-  index,
 }: {
   entry: LeaderboardDisplayEntry;
   isMe: boolean;
   scope: 'overall' | 'campaign';
-  index: number;
 }) {
   const playerName = isMe ? 'You' : (entry.display_name || 'Movie Explorer');
   return (
@@ -1378,24 +1367,6 @@ function LeaderboardListRow({
         <PointsIcon scope={scope === 'overall' ? 'overall' : 'campaign'} size="xs" />
         {entry.points.toLocaleString()}
       </span>
-    </div>
-  );
-}
-
-function LeaderRow({ entry, isMe }: { entry: CampaignDashboard['leaderboard'][number]; isMe: boolean }) {
-  const medal = ['text-gold', 'text-zinc-300', 'text-amber-600'][entry.rank - 1];
-  return (
-    <div className={'flex items-center gap-3 py-2.5 border-b border-white/5 last:border-b-0 ' + (isMe ? '-mx-2 px-2 rounded-[10px] bg-accent/10' : '')}>
-      <span className={'font-display text-base w-6 text-center ' + (medal ?? 'text-text-muted')}>
-        {entry.rank <= 3 ? <Trophy className="w-4 h-4 inline" fill="currentColor" /> : entry.rank}
-      </span>
-      <span className="flex-1 min-w-0">
-        <span className={'block text-sm truncate ' + (isMe ? 'text-text-primary font-semibold' : 'text-text-primary')}>
-          {isMe ? 'You' : entry.display_name}
-        </span>
-        <span className="block mt-1"><FanTierBadge points={entry.points} size="xs" showLabel /></span>
-      </span>
-      <span className="inline-flex items-center gap-1 font-display text-sm text-text-primary tabular-nums"><PointsIcon scope="campaign" size="xs" />{entry.points.toLocaleString()}</span>
     </div>
   );
 }
