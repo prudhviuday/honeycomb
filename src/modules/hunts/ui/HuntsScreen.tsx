@@ -141,7 +141,7 @@ export function HuntsScreen({ onNavigate, onOpenMovie }: Props) {
       </div>
 
       {/* Mission cards */}
-      <div className="space-y-3">
+      <div className="wide-card-grid space-y-3">
         {dashboard.missions.map((mission) => {
           const progress = dashboard.missionProgress.find((p) => p.mission_id === mission.id);
           const isCompleted = progress?.completed ?? false;

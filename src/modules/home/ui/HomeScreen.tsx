@@ -28,6 +28,8 @@ interface Props {
   onOpenMovie?: (campaign: Campaign) => void;
 }
 
+const wideMovieShelf = '(min-width: 64rem) and (min-height: 31rem)';
+
 const LEVEL_NAMES = [
   'New Fan',
   'Fan',
@@ -134,6 +136,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
     containScroll: false,
     dragFree: false,
     duration: 28,
+    breakpoints: { [wideMovieShelf]: { active: false } },
   });
 
   // Depend on stable IDs rather than Supabase object identities. Auth token
@@ -427,7 +430,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
   };
 
   return (
-    <div className="pb-8 animate-fade-in overflow-x-hidden">
+    <div className="wide-home pb-8 animate-fade-in overflow-x-hidden">
       {/* TOP BAR */}
       <header className="sticky top-0 z-40 px-4 pt-3 pb-3 bg-bg-primary/85 backdrop-blur-xl border-b border-white/[0.04]">
         <div className="flex items-center gap-3">
@@ -481,7 +484,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
         </div>
       </header>
 
-      <div className="px-4 pt-4 space-y-8">
+      <div className="wide-home-content px-4 pt-4 space-y-8">
       {/* MOVIE CAROUSEL */}
       {movies.length > 0 && (
         <section id="movie-campaigns" className="scroll-mt-4">
@@ -498,10 +501,9 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
           <div className="relative -mx-4 px-4 select-none">
             <div
               ref={emblaRef}
-              className="overflow-hidden"
-              style={{ touchAction: 'pan-y pinch-zoom' }}
+              className="wide-movies overflow-hidden"
             >
-              <div className="flex items-center gap-4 py-3">
+              <div className="wide-movies-track flex items-center gap-4 py-3">
                 {movies.map((movie, index) => {
                   const isCenter = index === movieIndex;
                   const isVisible = Math.abs(index - movieIndex) <= 2;
@@ -511,14 +513,16 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
                       key={movie.id}
                       type="button"
                       onClick={() => {
-                        if (index !== movieIndex) {
+                        if (window.matchMedia(wideMovieShelf).matches) {
+                          activateMovie(index);
+                        } else if (index !== movieIndex) {
                           selectMovie(index);
                         } else {
                           activateMovie(index);
                         }
                       }}
                       className={
-                        'relative flex-[0_0_218px] w-[218px] h-[320px] text-left overflow-hidden rounded-[24px] ' +
+                        'wide-movie relative flex-[0_0_218px] w-[218px] h-[320px] text-left overflow-hidden rounded-[24px] ' +
                         'transition-[transform,opacity,filter,box-shadow] duration-300 ease-out ' +
                         (isCenter
                           ? 'z-20 scale-100 opacity-100 shadow-[0_20px_52px_-24px_rgba(0,0,0,0.9)]'
@@ -560,7 +564,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
               </div>
             </div>
 
-            <div className="flex items-center justify-center gap-1.5 mt-1.5">
+            <div className="wide-movie-dots flex items-center justify-center gap-1.5 mt-1.5">
               {movies.map((movie, index) => (
                 <button
                   key={movie.id + '-dot'}
@@ -579,7 +583,7 @@ export function HomeScreen({ onNavigate, onOpenMovie }: Props) {
       )}
 
       {/* EXPLORE */}
-      <section aria-labelledby="explore-heading">
+      <section className="wide-explore" aria-labelledby="explore-heading">
         <div className="flex items-end justify-between mb-3">
           <h2 id="explore-heading" className="text-[17px] font-bold text-text-white tracking-tight">Explore</h2>
           <span className="text-[11px] text-text-subtle">Pick your vibe</span>
@@ -1160,7 +1164,7 @@ function QuickAction({
       type="button"
       onClick={onClick}
       className={
-        'group relative overflow-hidden rounded-[16px] bg-bg-surface border border-white/[0.06] text-left active:scale-[0.97] transition-transform ' +
+        'wide-explore-tile group relative overflow-hidden rounded-[16px] bg-bg-surface border border-white/[0.06] text-left active:scale-[0.97] transition-transform ' +
         (compact ? 'aspect-[4/5]' : 'aspect-[3/4]')
       }
     >

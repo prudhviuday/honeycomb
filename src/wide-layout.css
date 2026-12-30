@@ -1,0 +1,232 @@
+/* Match the original carousel gesture behavior at every width where it runs. */
+.wide-movies {
+  touch-action: pan-y pinch-zoom;
+}
+
+/* Leave narrow and short landscape windows on the existing phone layout. */
+@media (min-width: 48rem) and (min-height: 31rem) {
+  .wide-shell:not([data-view="map"]),
+  .wide-movie-page {
+    width: calc(100% - 3rem);
+    max-width: 52rem;
+  }
+
+  .wide-shell[data-view="profile"] > main {
+    width: 100%;
+    max-width: 42rem;
+    margin-inline: auto;
+  }
+
+  .wide-card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+    gap: 1rem;
+  }
+
+  .wide-card-grid > * {
+    min-width: 0;
+  }
+
+  .wide-shell main .wide-card-grid > :not([hidden]) {
+    margin-block: 0;
+  }
+
+  .wide-home-content .wide-explore-tile {
+    aspect-ratio: 16 / 10;
+  }
+}
+
+@media (min-width: 64rem) and (min-height: 31rem) {
+  .wide-shell:not([data-view="map"]) {
+    width: 100%;
+    max-width: 86rem;
+    overflow-x: clip;
+    border: 0;
+  }
+
+  .wide-shell:not([data-view="map"]) > main {
+    overflow: visible;
+    padding: 0 clamp(1.25rem, 3vw, 3rem) 2.5rem;
+  }
+
+  .wide-shell[data-view="scanner"] > main {
+    width: 100%;
+    max-width: 52rem;
+    margin-inline: auto;
+  }
+
+  .wide-shell:not([data-view="map"]) > nav {
+    position: sticky;
+    inset: 0 auto auto;
+    order: -1;
+    max-width: none;
+    padding: .5rem 1rem;
+    transform: none;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .wide-shell:not([data-view="map"]) > nav .honey-nav-pill {
+    gap: .6rem;
+    margin-inline: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+
+  .wide-shell:not([data-view="map"]) > nav :is(.honey-nav-button, .honey-nav-scan) {
+    flex: 0 0 auto;
+    flex-direction: row;
+    width: auto;
+    min-width: 3rem;
+    height: 2.75rem;
+    gap: .5rem;
+    padding-inline: .85rem;
+    border-radius: .65rem;
+    transform: none;
+  }
+
+  .wide-shell:not([data-view="map"]) > nav .honey-nav-label {
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    opacity: 1;
+    transform: none;
+    font-size: .85rem;
+  }
+
+  .wide-shell:not([data-view="map"]) > nav .honey-nav-button-active::after {
+    display: none;
+  }
+
+  .wide-shell .wide-home {
+    overflow-x: clip;
+  }
+
+  .wide-home > header {
+    top: 3.8rem;
+  }
+
+  .wide-home-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(17rem, 26%);
+    align-items: start;
+    gap: 1.5rem clamp(1.5rem, 2.8vw, 2.5rem);
+    padding-top: 1.5rem;
+  }
+
+  .wide-home-content > * {
+    min-width: 0;
+    grid-column: 1 / -1;
+  }
+
+  .wide-shell .wide-home .wide-home-content > :not([hidden]) {
+    margin-block: 0;
+  }
+
+  .wide-home-content > :is(#movie-campaigns, .wide-explore) {
+    grid-column: 1;
+  }
+
+  .wide-home-content > [aria-label="Your progress"] {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .wide-home-content > #featured-hunt {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .wide-home-content > :is(#movie-campaigns, #featured-hunt, #nearby-challenges) {
+    scroll-margin-top: 8rem;
+  }
+
+  .wide-home-content #movie-campaigns h2 {
+    font-size: clamp(1.85rem, 2.6vw, 2.4rem);
+  }
+
+  .wide-home-content .wide-explore-tile {
+    aspect-ratio: auto;
+    height: 5.25rem;
+  }
+
+  .wide-home-content #featured-hunt > :first-child {
+    height: 8rem;
+  }
+
+  .wide-home .wide-movies {
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    touch-action: auto;
+  }
+
+  .wide-home .wide-movies-track {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: clamp(8rem, 19%, 12rem);
+    gap: .75rem;
+    padding-inline: .25rem;
+  }
+
+  .wide-home .wide-movie {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 2 / 3;
+    scroll-snap-align: start;
+    opacity: 1;
+    transform: none;
+    filter: none;
+    pointer-events: auto;
+    border-radius: .9rem;
+  }
+
+  .wide-home .wide-movie:is(:hover, :focus-visible) {
+    outline: 2px solid var(--gold-bright);
+    outline-offset: 2px;
+  }
+
+  .wide-home .wide-movie-dots {
+    display: none;
+  }
+
+  .wide-movie-page {
+    max-width: 78rem;
+    overflow-x: clip;
+  }
+
+  .wide-movie-page .wide-movie-sections:has(> .wide-movie-media, > [aria-labelledby="movie-about-title"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-rows: auto auto;
+    align-items: start;
+    gap: 1.5rem;
+    padding: 1.5rem;
+  }
+
+  .wide-movie-sections:has(> .wide-movie-media, > [aria-labelledby="movie-about-title"]) > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .wide-movie-page .wide-movie-sections:has(> .wide-movie-media, > [aria-labelledby="movie-about-title"]) > :not([hidden]) {
+    margin-block: 0;
+  }
+
+  .wide-movie-sections:has(> .wide-movie-media, > [aria-labelledby="movie-about-title"]) > .wide-movie-hero {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    border-radius: 1.5rem;
+  }
+
+  .wide-movie-sections > :is(.wide-movie-media, [aria-labelledby="movie-about-title"]) {
+    grid-column: 2;
+    margin-inline: 0;
+  }
+
+  .wide-movie-sections > .wide-movie-media {
+    padding-inline: 0;
+  }
+}

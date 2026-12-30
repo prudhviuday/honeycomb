@@ -187,7 +187,7 @@ export function RewardsScreen() {
       <div>
         <SectionHeader title="Available to claim" count={rewards.length} />
         {rewards.length > 0 ? (
-          <div className="space-y-4">
+          <div className="wide-card-grid space-y-4">
             {rewards.map((reward) => {
               const Icon = getRewardIcon(reward.title);
               const canAfford = points >= reward.points_required;

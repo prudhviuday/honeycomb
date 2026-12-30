@@ -395,7 +395,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack, on
   };
 
   return (
-    <div className="min-h-screen w-full max-w-lg mx-auto bg-[#09090B] text-zinc-100 animate-fade-in pb-10 sm:border-x sm:border-white/[0.06] overflow-x-hidden">
+    <div className="wide-movie-page min-h-screen w-full max-w-lg mx-auto bg-[#09090B] text-zinc-100 animate-fade-in pb-10 sm:border-x sm:border-white/[0.06] overflow-x-hidden">
       {openActivity?.campaignId === campaignId && (
         <MovieActivityPanel key={openActivity.id} taskId={openActivity.id} onClose={completed => {
           setOpenActivity(null);
@@ -422,8 +422,8 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack, on
         </div>
       </header>
 
-      <div className="space-y-8">
-        <section className="relative isolate flex min-h-[390px] flex-col justify-end overflow-hidden rounded-b-[32px] sm:min-h-[450px]">
+      <div className="wide-movie-sections space-y-8">
+        <section className="wide-movie-hero relative isolate flex min-h-[390px] flex-col justify-end overflow-hidden rounded-b-[32px] sm:min-h-[450px]">
           <div className="absolute inset-0 bg-gradient-to-br from-[#25140D] via-[#121013] to-[#07070F]" />
           {heroPosterUrl ? (
             <img
@@ -491,7 +491,7 @@ export function MovieDetailScreen({ campaignId, referralCode, qrCode, onBack, on
         </section>
 
         {(scanReceipt || safeTrailerUrl) && (
-          <div className="space-y-4 px-4">
+          <div className="wide-movie-media space-y-4 px-4">
             {scanReceipt && (
               <section role="status" className="rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-4">
                 <h2 className="flex items-center gap-2 font-semibold text-emerald-200">
