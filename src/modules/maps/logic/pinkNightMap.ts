@@ -1,17 +1,24 @@
 import type { Feature, LineString, MultiLineString } from "geojson";
 import type { ExpressionSpecification, GeoJSONSource, LineLayerSpecification, Map } from "maplibre-gl";
 import {
-  buildGlowingStreets, groupHyderabadActivity, overlapsHyderabad, PINK_MIN_ZOOM,
+  buildGlowingStreets, groupStreetActivity, PINK_MIN_ZOOM,
 } from "./pinkNightActivity";
 import type { HeatmapPoint } from "@/modules/maps/types";
 
 const BASE_SOURCE = "openmaptiles";
-const STREET_SOURCE = "hyderabad-campaign-streets";
-const HALO = "hyderabad-street-halo";
-const BODY = "hyderabad-street-light";
-const CORE = "hyderabad-street-core";
-const roadClasses = ["motorway", "trunk", "primary", "secondary", "tertiary",
-  "minor", "residential", "unclassified", "living_street", "service"];
+const STREET_SOURCE = "campaign-activity-streets";
+const HALO = "activity-street-halo";
+const BODY = "activity-street-light";
+const CORE = "activity-street-core";
+const majorRoads = ["motorway", "trunk", "primary"];
+const connectingRoads = ["secondary", "tertiary"];
+const localRoads = ["minor", "residential", "unclassified", "living_street", "service"];
+const roadFilter: LineLayerSpecification["filter"] = [
+  "in", ["get", "class"], ["literal", [...majorRoads, ...connectingRoads, ...localRoads]],
+];
+const roadColor = (major: string, connecting: string, local: string): ExpressionSpecification => [
+  "match", ["get", "class"], majorRoads, major, connectingRoads, connecting, local,
+];
 
 export const pinkActivityColors: ExpressionSpecification = [
   "interpolate", ["linear"], ["heatmap-density"],
@@ -22,7 +29,7 @@ export const pinkActivityColors: ExpressionSpecification = [
 export function applyPinkNightPalette(map: Map) {
   for (const layer of map.getStyle().layers) {
     if (layer.type === "background") {
-      map.setPaintProperty(layer.id, "background-color", "#101c23");
+      map.setPaintProperty(layer.id, "background-color", "#101921");
       continue;
     }
     if (!("source-layer" in layer) || !("source" in layer) || layer.source !== BASE_SOURCE) continue;
@@ -30,19 +37,23 @@ export function applyPinkNightPalette(map: Map) {
 
     if (layer.type === "fill") {
       const fills: Record<string, string> = {
-        water: "#153946", landuse: "#17292c", landcover: "#152528",
-        park: "#192f31", building: "#26343b", transportation: "#26343b",
+        water: "#123641", landuse: "#162328", landcover: "#18292e",
+        park: "#193331", building: "#28313b", transportation: "#26303a",
       };
       if (sourceLayer && fills[sourceLayer]) map.setPaintProperty(layer.id, "fill-color", fills[sourceLayer]);
     }
 
     if (layer.type === "line" && sourceLayer === "transportation") {
-      const color: ExpressionSpecification = ["match", ["get", "class"],
-        ["motorway", "trunk", "primary"], "#27383e", "#1f3037"];
-      map.setPaintProperty(layer.id, "line-color", color);
+      map.setPaintProperty(layer.id, "line-color", "#27323d");
     }
     if (layer.type === "line" && sourceLayer === "waterway") {
       map.setPaintProperty(layer.id, "line-color", "#1c4552");
+    }
+    if (layer.type === "symbol" && layer.layout?.["text-field"]) {
+      if (sourceLayer === "place" || sourceLayer === "transportation_name") {
+        map.setPaintProperty(layer.id, "text-color", sourceLayer === "place" ? "#d0dce6" : "#aeb9c6");
+        map.setPaintProperty(layer.id, "text-halo-color", "#101921");
+      }
     }
   }
 }
@@ -57,6 +68,40 @@ export function addPinkStreetLayers(map: Map) {
     }
   });
   const before = baseLayers.slice(lastRoadIndex + 1).find((layer) => layer.type === "symbol")?.id;
+  // Render the street lighting directly from the vector tiles. Campaign activity
+  // adds a separate white-pink highlight over nearby segments.
+  const nightRoads: LineLayerSpecification[] = [
+    {
+      id: "night-street-halo",
+      type: "line", source: BASE_SOURCE, "source-layer": "transportation", minzoom: 7,
+      filter: roadFilter,
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": roadColor("#e22b81", "#c02570", "#7e2557"),
+        "line-width": ["interpolate", ["linear"], ["zoom"], 7, 1, 12, 5, 15, 7, 18, 11],
+        "line-blur": 3,
+        "line-opacity": ["interpolate", ["linear"], ["zoom"],
+          7, 0.12, 12, ["match", ["get", "class"], majorRoads, 0.54, connectingRoads, 0.36, 0.09],
+          16, ["match", ["get", "class"], majorRoads, 0.57, connectingRoads, 0.45, 0.18]],
+      },
+    },
+    {
+      id: "night-street-core",
+      type: "line", source: BASE_SOURCE, "source-layer": "transportation", minzoom: 7,
+      filter: roadFilter,
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": roadColor("#ff83b5", "#ed5398", "#a83370"),
+        "line-width": ["interpolate", ["linear"], ["zoom"], 7, 0.3, 12, 1.15, 15, 1.7, 18, 2.65],
+        "line-opacity": ["interpolate", ["linear"], ["zoom"],
+          7, 0.33, 12, ["match", ["get", "class"], majorRoads, 0.93, connectingRoads, 0.73, 0.24],
+          16, ["match", ["get", "class"], majorRoads, 0.95, connectingRoads, 0.85, 0.39]],
+      },
+    },
+  ];
+  if (map.getSource(BASE_SOURCE)) {
+    for (const layer of nightRoads) map.addLayer(layer, before);
+  }
   map.addSource(STREET_SOURCE, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   const layers: { id: string; width: number; blur: number; colors: [string, string, string] }[] = [
     { id: HALO, width: 8, blur: 3, colors: ["#bb326d", "#f34d91", "#ff76ac"] },
@@ -91,15 +136,20 @@ export function setPinkStreetIntensity(map: Map, scale: number, falloff: number)
 }
 
 export function trackPinkStreets(map: Map, points: HeatmapPoint[]) {
-  const cells = groupHyderabadActivity(points);
+  const cells = groupStreetActivity(points);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cleared = false;
   const update = () => {
     const source = map.getSource(STREET_SOURCE) as GeoJSONSource | undefined;
     if (!source) return;
     const bounds = map.getBounds();
+    const margin = 0.012;
     const roadsAvailable = cells.size && map.getZoom() >= PINK_MIN_ZOOM && map.getSource(BASE_SOURCE) &&
-      overlapsHyderabad({ west: bounds.getWest(), east: bounds.getEast(), south: bounds.getSouth(), north: bounds.getNorth() });
+      points.some(({ longitude, latitude }) => {
+        const wrappedLongitude = longitude + 360 * Math.round((bounds.getCenter().lng - longitude) / 360);
+        return wrappedLongitude >= bounds.getWest() - margin && wrappedLongitude <= bounds.getEast() + margin &&
+          latitude >= bounds.getSouth() - margin && latitude <= bounds.getNorth() + margin;
+      });
 
     if (!roadsAvailable) {
       // Always clear the source on the first update, including after the campaign changes.
@@ -109,7 +159,7 @@ export function trackPinkStreets(map: Map, points: HeatmapPoint[]) {
     }
     const roads = map.querySourceFeatures(BASE_SOURCE, {
       sourceLayer: "transportation",
-      filter: ["in", ["get", "class"], ["literal", roadClasses]],
+      filter: roadFilter,
     }).filter((feature): feature is typeof feature & Feature<LineString | MultiLineString> =>
       feature.geometry.type === "LineString" || feature.geometry.type === "MultiLineString");
 

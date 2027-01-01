@@ -10,7 +10,6 @@ import {
   honeybadgerMapStyle,
   honeycombBuildingLayer,
 } from "@/modules/maps/logic/mapStyle";
-import { HYDERABAD_CENTER, isInHyderabad } from "@/modules/maps/logic/pinkNightActivity";
 import {
   addPinkStreetLayers, applyPinkNightPalette, pinkActivityColors,
   setPinkStreetIntensity, trackPinkStreets,
@@ -29,7 +28,8 @@ interface Props {
   onMapClick: () => void;
   recenterVersion?: number;
   fitActivity?: boolean;
-  pinkNightPilot?: boolean;
+  nightStreets?: boolean;
+  campaignCenter?: { lng: number; lat: number };
   fitFeatures?: boolean;
   heatIntensityScale?: number;
   zoomFalloffSpeed?: number;
@@ -375,7 +375,8 @@ export function MapLibreMap({
   onMapClick,
   recenterVersion = 0,
   fitActivity = false,
-  pinkNightPilot = false,
+  nightStreets = false,
+  campaignCenter,
   fitFeatures = false,
   heatIntensityScale = 1,
   zoomFalloffSpeed = 1 / 3,
@@ -397,18 +398,16 @@ export function MapLibreMap({
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const initialLocation = userLocation && (!pinkNightPilot || isInHyderabad(userLocation.lng, userLocation.lat))
-      ? userLocation : null;
+    const initialLocation = campaignCenter ?? userLocation;
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: honeybadgerMapStyle,
-      center: initialLocation ? [initialLocation.lng, initialLocation.lat]
-        : pinkNightPilot ? HYDERABAD_CENTER : CHENNAI,
-      zoom: initialLocation ? 12 : pinkNightPilot ? 11.8 : 6,
+      center: initialLocation ? [initialLocation.lng, initialLocation.lat] : CHENNAI,
+      zoom: nightStreets ? 12.25 : initialLocation ? 12 : 6,
       minZoom: 0,
       maxZoom: DETAILED_MAX_ZOOM,
       attributionControl: false,
-      pitch: 0,
+      pitch: nightStreets ? (containerRef.current.clientWidth < 600 ? 32 : 46) : 0,
       bearing: 0,
       dragRotate: false,
       pitchWithRotate: false,
@@ -424,7 +423,7 @@ export function MapLibreMap({
     mapRef.current = map;
 
     const addActivityLayers = () => {
-      if (pinkNightPilot) applyPinkNightPalette(map);
+      if (nightStreets) applyPinkNightPalette(map);
       add3DBuildings(map);
       addHeatmapLayers(
         map,
@@ -434,8 +433,9 @@ export function MapLibreMap({
         zoomFalloffSpeed,
       );
       applyHeatmapControls(map, heatIntensityScale, zoomFalloffSpeed, heatRadiusScale, heatZoomRadiusGrowth);
-      if (pinkNightPilot) {
-        map.setLayoutProperty(GENERAL_HEAT_LAYER, "visibility", "none");
+      if (nightStreets) {
+        map.setPaintProperty(GENERAL_HEAT_LAYER, "heatmap-color", pinkActivityColors);
+        map.setPaintProperty(GENERAL_HEAT_LAYER, "heatmap-opacity", 0.12);
         map.setPaintProperty(CAMPAIGN_HEAT_LAYER, "heatmap-color", pinkActivityColors);
         map.setPaintProperty(CAMPAIGN_HEAT_LAYER, "heatmap-opacity", 0.23);
         addPinkStreetLayers(map);
@@ -457,20 +457,20 @@ export function MapLibreMap({
     if (!map) return;
     const applyWhenReady = () => {
       applyHeatmapIntensity(map, heatIntensityScale, zoomFalloffSpeed);
-      if (pinkNightPilot) setPinkStreetIntensity(map, heatIntensityScale, zoomFalloffSpeed);
+      if (nightStreets) setPinkStreetIntensity(map, heatIntensityScale, zoomFalloffSpeed);
     };
     if (map.isStyleLoaded()) applyWhenReady();
     else map.once("load", applyWhenReady);
     return () => {
       map.off("load", applyWhenReady);
     };
-  }, [heatIntensityScale, zoomFalloffSpeed, pinkNightPilot]);
+  }, [heatIntensityScale, zoomFalloffSpeed, nightStreets]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !pinkNightPilot) return;
+    if (!map || !nightStreets) return;
     return trackPinkStreets(map, campaignHeatmap);
-  }, [campaignHeatmap, pinkNightPilot]);
+  }, [campaignHeatmap, nightStreets]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -543,7 +543,7 @@ export function MapLibreMap({
             map.easeTo({
               center: [feature.location.longitude, feature.location.latitude],
               zoom: Math.max(map.getZoom(), 14),
-              pitch: pinkNightPilot ? 0 : 55,
+              pitch: nightStreets ? map.getPitch() : 55,
               duration: 600,
             });
           },
@@ -556,7 +556,7 @@ export function MapLibreMap({
       map.off("load", addMarkers);
       markers.forEach((marker) => marker.remove());
     };
-  }, [features, pinkNightPilot]);
+  }, [features, nightStreets]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -575,8 +575,7 @@ export function MapLibreMap({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !userLocation || hasInitializedLocationRef.current) return;
-    if (pinkNightPilot && !isInHyderabad(userLocation.lng, userLocation.lat)) return;
+    if (!map || !userLocation || campaignCenter || hasInitializedLocationRef.current) return;
 
     const centerOnUser = () => {
       if (hasInitializedLocationRef.current) return;
@@ -584,7 +583,7 @@ export function MapLibreMap({
       map.flyTo({
         center: [userLocation.lng, userLocation.lat],
         zoom: 12,
-        pitch: 0,
+        pitch: map.getPitch(),
         bearing: 0,
         duration: 650,
       });
@@ -596,17 +595,17 @@ export function MapLibreMap({
     return () => {
       map.off("load", centerOnUser);
     };
-  }, [userLocation, pinkNightPilot]);
+  }, [userLocation, campaignCenter]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !userLocation || !map.getSource(GENERAL_HEAT_SOURCE))
+    if (!map || !recenterVersion || !userLocation || !map.getSource(GENERAL_HEAT_SOURCE))
       return;
 
     map.flyTo({
       center: [userLocation.lng, userLocation.lat],
       zoom: Math.max(map.getZoom(), 12),
-      pitch: 0,
+      pitch: map.getPitch(),
       bearing: 0,
       duration: 650,
     });
