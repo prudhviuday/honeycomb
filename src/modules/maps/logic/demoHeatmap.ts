@@ -15,16 +15,21 @@ export const demoHeatmapCities = [
 
 export type DemoHeatmapCity = (typeof demoHeatmapCities)[number];
 
-// Use the same points each time so heat settings can be compared between runs.
-export function generateDemoHeatmap(): HeatmapPoint[] {
+const locationsPerCity = 16;
+export const demoLocationsPerBatch = locationsPerCity * demoHeatmapCities.length;
+
+// Continue each city's coordinate sequence so later batches fill in new locations.
+export function generateDemoHeatmap(batchIndex: number): HeatmapPoint[] {
   return demoHeatmapCities.flatMap(({ latitude, longitude }, cityIndex) =>
-    Array.from({ length: 16 }, (_, index) => {
-      const angle = index * 2.4 + cityIndex;
-      const radius = 0.008 * Math.sqrt(index);
+    Array.from({ length: locationsPerCity }, (_, index) => {
+      const position = batchIndex * locationsPerCity + index;
+      const angle = position * 2.4 + cityIndex;
+      const distance = Math.sqrt((position * Math.SQRT2) % 1);
+      const radius = 0.031 * distance;
       return {
         latitude: latitude + Math.sin(angle) * radius,
         longitude: longitude + Math.cos(angle) * radius,
-        weight: Math.round((22 - index) * (1 - cityIndex * 0.055)),
+        weight: Math.round((22 - 15 * distance) * (1 - cityIndex * 0.055)),
       };
     }),
   );

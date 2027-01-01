@@ -5,7 +5,7 @@ import { useAuth } from '@/application/state/AuthContext';
 import { useCampaign } from '@/application/state/CampaignContext';
 import { getLocations, getInteractionSources, getUserScans } from '@/modules/maps/api/mapsApi';
 import { getLocationHeatmap } from '@/modules/maps/api/locationApi';
-import { demoHeatmapCities, generateDemoHeatmap, type DemoHeatmapCity } from '@/modules/maps/logic/demoHeatmap';
+import { demoHeatmapCities, demoLocationsPerBatch, generateDemoHeatmap, type DemoHeatmapCity } from '@/modules/maps/logic/demoHeatmap';
 import { buildMapFeatures, calculateDistance, formatDistance, type MapFeature } from '@/modules/maps/logic/mapData';
 import { MapLibreMap } from '@/modules/maps/ui/MapLibreMap';
 import type { Campaign } from '@/modules/shared/types';
@@ -141,6 +141,17 @@ export function MapScreen({ onNavigate }: Props) {
   const handleMapClick = () => setPanelOpen(false);
   const recenter = () => {
     if (userLoc) setRecenterVersion((value) => value + 1);
+  };
+  const addDemoLocations = () => {
+    setDemoPoints((current) => {
+      const existing = current ?? [];
+      const batch = generateDemoHeatmap(existing.length / demoLocationsPerBatch);
+      return [...existing, ...batch];
+    });
+    if (!demoPoints) {
+      setHeatIntensityScale(1);
+      setHeatControlsOpen(false);
+    }
   };
 
   if (loading) {
@@ -283,17 +294,13 @@ export function MapScreen({ onNavigate }: Props) {
 
         <div className="pointer-events-auto">
           <div className="flex justify-between items-center gap-2">
-            {!demoPoints && !hasLiveHeat && (
+            {(demoPoints || !hasLiveHeat) && (
               <button
                 type="button"
                 className="rounded-full bg-pink-950/95 border border-pink-400/35 px-3 py-2 text-[11px] font-semibold text-pink-100 shadow-lg shadow-black/30"
-                onClick={() => {
-                  setDemoPoints(generateDemoHeatmap());
-                  setHeatIntensityScale(1);
-                  setHeatControlsOpen(false);
-                }}
+                onClick={addDemoLocations}
               >
-                Generate demo heatmap
+                {demoPoints ? `Add ${demoLocationsPerBatch} locations` : 'Generate demo heatmap'}
               </button>
             )}
           <button
@@ -413,7 +420,7 @@ export function MapScreen({ onNavigate }: Props) {
         <div className="map-view__legend absolute bottom-24 left-4 right-4 z-10 pointer-events-none">
           {demoPoints ? (
             <div className="glass-strong rounded-[12px] px-4 py-3">
-              <p className="text-sm font-medium text-pink-100">{demoPoints.length} sample locations across {demoHeatmapCities.length} cities</p>
+              <p role="status" className="text-sm font-medium text-pink-100">{demoPoints.length.toLocaleString()} sample locations across {demoHeatmapCities.length} cities</p>
               <p className="mt-0.5 text-[10px] text-text-muted">Brighter areas show higher sample activity.</p>
             </div>
           ) : (
