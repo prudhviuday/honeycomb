@@ -15,6 +15,7 @@ import {
   setPinkStreetIntensity, trackPinkStreets,
 } from "@/modules/maps/logic/pinkNightMap";
 import type { MapFeature } from "@/modules/maps/logic/mapData";
+import type { DemoHeatmapCity } from "@/modules/maps/logic/demoHeatmap";
 import type { Scan, HeatmapPoint } from "@/modules/maps/types";
 import { createCampaignMarker, createUserMarker } from "@/lib/mapMarkers";
 
@@ -30,6 +31,8 @@ interface Props {
   fitActivity?: boolean;
   nightStreets?: boolean;
   campaignCenter?: { lng: number; lat: number };
+  demoHeatmap?: boolean;
+  demoCity?: DemoHeatmapCity;
   fitFeatures?: boolean;
   heatIntensityScale?: number;
   zoomFalloffSpeed?: number;
@@ -69,6 +72,9 @@ function buildHeatmapGeoJSON(points: HeatmapPoint[]): GeoJSON.FeatureCollection 
 const GENERAL_INTENSITY_STOPS: Array<[number, number]> = [
   [0, 0.75], [2, 0.75], [5, 0.95], [8, 1.2], [11, 1.45], [14, 1.7], [18, 2.0],
 ];
+const DEMO_INTENSITY_STOPS: Array<[number, number]> = [
+  [0, 0.16], [5, 0.22], [8, 0.5], [11, 1.45], [14, 1.7], [18, 2.0],
+];
 const CAMPAIGN_INTENSITY_STOPS: Array<[number, number]> = [
   [7, 0.95], [9, 1.15], [11, 1.45], [14, 1.8], [18, 2.1],
 ];
@@ -96,12 +102,13 @@ function applyHeatmapIntensity(
   map: maplibregl.Map,
   scale: number,
   falloffSpeed: number,
+  demoHeatmap: boolean,
 ) {
   if (map.getLayer(GENERAL_HEAT_LAYER)) {
     map.setPaintProperty(
       GENERAL_HEAT_LAYER,
       "heatmap-intensity",
-      buildIntensityExpression(GENERAL_INTENSITY_STOPS, scale, falloffSpeed),
+      buildIntensityExpression(demoHeatmap ? DEMO_INTENSITY_STOPS : GENERAL_INTENSITY_STOPS, scale, falloffSpeed),
     );
   }
   if (map.getLayer(CAMPAIGN_HEAT_LAYER)) {
@@ -142,6 +149,7 @@ function applyHeatmapControls(
   falloffSpeed: number,
   radiusScale: number,
   zoomRadiusGrowth: number,
+  demoHeatmap = false,
 ) {
   // Use a deliberately wide pixel range so moving the slider is visibly
   // different even when many nearby points blend into one heat area.
@@ -149,7 +157,7 @@ function applyHeatmapControls(
     map.setPaintProperty(
       GENERAL_HEAT_LAYER,
       "heatmap-radius",
-      buildRadiusExpression(radiusScale, zoomRadiusGrowth, 20),
+      buildRadiusExpression(radiusScale, zoomRadiusGrowth, demoHeatmap ? 14 : 20),
     );
   }
   if (map.getLayer(CAMPAIGN_HEAT_LAYER)) {
@@ -377,6 +385,8 @@ export function MapLibreMap({
   fitActivity = false,
   nightStreets = false,
   campaignCenter,
+  demoHeatmap = false,
+  demoCity,
   fitFeatures = false,
   heatIntensityScale = 1,
   zoomFalloffSpeed = 1 / 3,
@@ -385,6 +395,7 @@ export function MapLibreMap({
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const liveCameraRef = useRef<maplibregl.CameraOptions | null>(null);
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
   const onMarkerClickRef = useRef(onMarkerClick);
   const onMapClickRef = useRef(onMapClick);
@@ -456,21 +467,64 @@ export function MapLibreMap({
     const map = mapRef.current;
     if (!map) return;
     const applyWhenReady = () => {
-      applyHeatmapIntensity(map, heatIntensityScale, zoomFalloffSpeed);
+      applyHeatmapIntensity(map, heatIntensityScale, zoomFalloffSpeed, demoHeatmap);
       if (nightStreets) setPinkStreetIntensity(map, heatIntensityScale, zoomFalloffSpeed);
     };
-    if (map.isStyleLoaded()) applyWhenReady();
+    if (map.getLayer(GENERAL_HEAT_LAYER)) applyWhenReady();
     else map.once("load", applyWhenReady);
     return () => {
       map.off("load", applyWhenReady);
     };
-  }, [heatIntensityScale, zoomFalloffSpeed, nightStreets]);
+  }, [heatIntensityScale, zoomFalloffSpeed, nightStreets, demoHeatmap]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !nightStreets) return;
     return trackPinkStreets(map, campaignHeatmap);
   }, [campaignHeatmap, nightStreets]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !nightStreets) return;
+    const update = () => {
+      // Make the demo hotspots visible at the national scale. Street lighting
+      // and the city-level activity overlay continue to use the same renderer.
+      map.setPaintProperty(GENERAL_HEAT_LAYER, "heatmap-opacity", demoHeatmap
+        ? ["interpolate", ["linear"], ["zoom"], 5, 0.88, 8, 0.78, 12, 0.44, 16, 0.3]
+        : 0.12);
+    };
+    if (map.getLayer(GENERAL_HEAT_LAYER)) update();
+    else map.once("load", update);
+    return () => { map.off("load", update); };
+  }, [demoHeatmap, nightStreets]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!demoHeatmap) {
+      if (liveCameraRef.current) map.jumpTo(liveCameraRef.current);
+      liveCameraRef.current = null;
+      return;
+    }
+    liveCameraRef.current ??= {
+      center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(),
+    };
+    if (demoCity) {
+      map.easeTo({
+        center: [demoCity.longitude, demoCity.latitude],
+        zoom: 12.25,
+        pitch: liveCameraRef.current.pitch,
+        duration: 550,
+      });
+    } else {
+      map.fitBounds([[71.8, 12.4], [89.0, 29.2]], {
+        padding: { top: 84, bottom: 90, left: 28, right: 28 },
+        pitch: 0,
+        maxZoom: 5.9,
+        duration: 550,
+      });
+    }
+  }, [demoHeatmap, demoCity]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -495,6 +549,7 @@ export function MapLibreMap({
         zoomFalloffSpeed,
         heatRadiusScale,
         heatZoomRadiusGrowth,
+        demoHeatmap,
       );
       map.triggerRepaint();
     };
@@ -503,7 +558,7 @@ export function MapLibreMap({
     return () => {
       map.off("load", applyWhenReady);
     };
-  }, [heatIntensityScale, zoomFalloffSpeed, heatRadiusScale, heatZoomRadiusGrowth]);
+  }, [heatIntensityScale, zoomFalloffSpeed, heatRadiusScale, heatZoomRadiusGrowth, demoHeatmap]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -575,7 +630,7 @@ export function MapLibreMap({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !userLocation || campaignCenter || hasInitializedLocationRef.current) return;
+    if (!map || !userLocation || campaignCenter || demoHeatmap || hasInitializedLocationRef.current) return;
 
     const centerOnUser = () => {
       if (hasInitializedLocationRef.current) return;
@@ -595,7 +650,7 @@ export function MapLibreMap({
     return () => {
       map.off("load", centerOnUser);
     };
-  }, [userLocation, campaignCenter]);
+  }, [userLocation, campaignCenter, demoHeatmap]);
 
   useEffect(() => {
     const map = mapRef.current;

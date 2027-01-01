@@ -5,6 +5,7 @@ import { useAuth } from '@/application/state/AuthContext';
 import { useCampaign } from '@/application/state/CampaignContext';
 import { getLocations, getInteractionSources, getUserScans } from '@/modules/maps/api/mapsApi';
 import { getLocationHeatmap } from '@/modules/maps/api/locationApi';
+import { demoHeatmapCities, generateDemoHeatmap, type DemoHeatmapCity } from '@/modules/maps/logic/demoHeatmap';
 import { buildMapFeatures, calculateDistance, formatDistance, type MapFeature } from '@/modules/maps/logic/mapData';
 import { MapLibreMap } from '@/modules/maps/ui/MapLibreMap';
 import type { Campaign } from '@/modules/shared/types';
@@ -14,6 +15,8 @@ import './map-layout.css';
 interface Props {
   onNavigate?: (tab: 'scanner') => void;
 }
+
+const NO_VENUES: MapFeature[] = [];
 
 export function MapScreen({ onNavigate }: Props) {
   const { user } = useAuth();
@@ -36,6 +39,8 @@ export function MapScreen({ onNavigate }: Props) {
   const [heatRadiusScale, setHeatRadiusScale] = useState(2 / 7);
   const [heatZoomRadiusGrowth, setHeatZoomRadiusGrowth] = useState(0.5);
   const [heatControlsOpen, setHeatControlsOpen] = useState(false);
+  const [demoPoints, setDemoPoints] = useState<HeatmapPoint[] | null>(null);
+  const [demoCity, setDemoCity] = useState<DemoHeatmapCity>();
 
   useEffect(() => {
     if (activeCampaign && !selectedCampaign) setSelectedCampaign(activeCampaign);
@@ -151,6 +156,7 @@ export function MapScreen({ onNavigate }: Props) {
   const selectedDist = selected && userLoc
     ? calculateDistance(userLoc.lat, userLoc.lng, selected.location.latitude, selected.location.longitude)
     : null;
+  const hasLiveHeat = generalHeatmap.length > 0 || campaignHeatmap.length > 0;
 
   return (
     <div className="map-view relative h-screen pb-20 overflow-hidden">
@@ -158,11 +164,13 @@ export function MapScreen({ onNavigate }: Props) {
         <MapLibreMap
           nightStreets
           campaignCenter={campaignCenter}
-          features={visibleFeatures}
+          demoHeatmap={demoPoints !== null}
+          demoCity={demoCity}
+          features={demoPoints ? NO_VENUES : visibleFeatures}
           activityScans={activityScans}
-          generalHeatmap={generalHeatmap}
-          campaignHeatmap={campaignHeatmap}
-          userLocation={userLoc}
+          generalHeatmap={demoPoints ?? generalHeatmap}
+          campaignHeatmap={demoPoints ?? campaignHeatmap}
+          userLocation={demoPoints ? null : userLoc}
           recenterVersion={recenterVersion}
           onMarkerClick={handleMarkerClick}
           onMapClick={handleMapClick}
@@ -174,6 +182,31 @@ export function MapScreen({ onNavigate }: Props) {
       </div>
 
       <div className="map-view__controls absolute top-0 left-0 right-0 p-4 z-10 pointer-events-none space-y-2">
+        {demoPoints ? (
+          <div className="glass-strong hairline rounded-[14px] p-3 pointer-events-auto shadow-lg shadow-black/40">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-pink-200">Demo heatmap</h2>
+              <button
+                type="button"
+                className="px-2 py-1 text-xs text-text-primary rounded-lg bg-white/10"
+                onClick={() => { setDemoPoints(null); setDemoCity(undefined); }}
+              >
+                Back to live map
+              </button>
+            </div>
+            <label htmlFor="demo-heatmap-city" className="sr-only">Explore a demo city</label>
+            <select
+              id="demo-heatmap-city"
+              value={demoCity?.name ?? ''}
+              className="mt-2 w-full rounded-lg bg-bg-secondary px-3 py-2 text-sm text-text-primary"
+              onChange={(event) => setDemoCity(demoHeatmapCities.find((city) => city.name === event.target.value))}
+            >
+              <option value="">India overview</option>
+              {demoHeatmapCities.map((city) => <option key={city.name}>{city.name}</option>)}
+            </select>
+          </div>
+        ) : (
+          <>
         <div className="glass-strong hairline rounded-[14px] px-3 py-2 pointer-events-auto shadow-lg shadow-black/40">
           <button
             type="button"
@@ -245,7 +278,24 @@ export function MapScreen({ onNavigate }: Props) {
           )}
         </div>
 
+          </>
+        )}
+
         <div className="pointer-events-auto">
+          <div className="flex justify-between items-center gap-2">
+            {!demoPoints && !hasLiveHeat && (
+              <button
+                type="button"
+                className="rounded-full bg-pink-950/95 border border-pink-400/35 px-3 py-2 text-[11px] font-semibold text-pink-100 shadow-lg shadow-black/30"
+                onClick={() => {
+                  setDemoPoints(generateDemoHeatmap());
+                  setHeatIntensityScale(1);
+                  setHeatControlsOpen(false);
+                }}
+              >
+                Generate demo heatmap
+              </button>
+            )}
           <button
             type="button"
             onClick={() => setHeatControlsOpen((open) => !open)}
@@ -256,10 +306,11 @@ export function MapScreen({ onNavigate }: Props) {
             Neon heat controls
             <ChevronDown className={`w-3.5 h-3.5 text-text-muted transition-transform ${heatControlsOpen ? 'rotate-180' : ''}`} />
           </button>
+          </div>
 
           {heatControlsOpen && (
             <div className="mt-2 glass-strong hairline rounded-[14px] p-3 shadow-xl shadow-black/40 space-y-3">
-              <p className="text-xs text-text-muted">Adjust the highlights from campaign activity.</p>
+              <p className="text-xs text-text-muted">Adjust the activity highlights.</p>
               <div>
                 <div className="flex items-center justify-between gap-3 mb-1">
                   <label htmlFor="heat-intensity-scale" className="text-[10px] text-text-muted uppercase tracking-wide">Overall intensity</label>
@@ -345,7 +396,7 @@ export function MapScreen({ onNavigate }: Props) {
         </div>
       </div>
 
-      {!panelOpen && nearbyCount > 0 && (
+      {!demoPoints && !panelOpen && nearbyCount > 0 && (
         <div className="map-view__nearby absolute top-28 left-4 right-4 z-10 pointer-events-none">
           <div className="glass rounded-[10px] px-3 py-2 flex items-center gap-2 animate-fade-in">
             <Target className="w-3.5 h-3.5 text-gold flex-shrink-0" />
@@ -354,23 +405,32 @@ export function MapScreen({ onNavigate }: Props) {
         </div>
       )}
 
-      <button onClick={recenter} aria-label="Center map on my location" className="map-view__recenter absolute right-4 bottom-28 z-10 w-10 h-10 glass-strong hairline rounded-full flex items-center justify-center active:scale-90 transition-transform">
+      {!demoPoints && <button onClick={recenter} aria-label="Center map on my location" className="map-view__recenter absolute right-4 bottom-28 z-10 w-10 h-10 glass-strong hairline rounded-full flex items-center justify-center active:scale-90 transition-transform">
         <Navigation className="w-4 h-4 text-gold" />
-      </button>
+      </button>}
 
       {!panelOpen && (
         <div className="map-view__legend absolute bottom-24 left-4 right-4 z-10 pointer-events-none">
+          {demoPoints ? (
+            <div className="glass-strong rounded-[12px] px-4 py-3">
+              <p className="text-sm font-medium text-pink-100">{demoPoints.length} sample locations across {demoHeatmapCities.length} cities</p>
+              <p className="mt-0.5 text-[10px] text-text-muted">Brighter areas show higher sample activity.</p>
+            </div>
+          ) : (
           <div className="glass-strong rounded-[12px] px-4 py-3 flex items-center justify-between pointer-events-auto">
             <div>
               <p className="text-[10px] text-text-muted uppercase tracking-wide">{features.length} locations</p>
               <p className="text-sm text-text-primary font-medium">{scannedCount} explored</p>
-              <p className="mt-0.5 text-[10px] text-pink-200">Brightest streets show nearby campaign activity</p>
+              <p className="mt-0.5 text-[10px] text-pink-200">
+                {hasLiveHeat ? 'Brightest streets show nearby campaign activity' : 'No recent activity for the heatmap'}
+              </p>
             </div>
             <div className="flex items-center gap-2">
               <div className="w-2 h-2 rounded-full bg-gold" /><span className="text-[10px] text-text-muted">Available</span>
               <div className="w-2 h-2 rounded-full bg-emerald-500 ml-1.5" /><span className="text-[10px] text-text-muted">Done</span>
             </div>
           </div>
+          )}
         </div>
       )}
 
