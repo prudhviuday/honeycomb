@@ -9,6 +9,7 @@ import { buildMapFeatures, calculateDistance, formatDistance, type MapFeature } 
 import { MapLibreMap } from '@/modules/maps/ui/MapLibreMap';
 import type { Campaign } from '@/modules/shared/types';
 import type { Scan, HeatmapPoint } from '@/modules/maps/types';
+import './map-layout.css';
 
 interface Props {
   onNavigate?: (tab: 'scanner') => void;
@@ -150,23 +151,25 @@ export function MapScreen({ onNavigate }: Props) {
     : null;
 
   return (
-    <div className="relative h-screen pb-20 overflow-hidden">
-      <MapLibreMap
-        features={visibleFeatures}
-        activityScans={activityScans}
-        generalHeatmap={generalHeatmap}
-        campaignHeatmap={campaignHeatmap}
-        userLocation={userLoc}
-        recenterVersion={recenterVersion}
-        onMarkerClick={handleMarkerClick}
-        onMapClick={handleMapClick}
-        heatIntensityScale={heatIntensityScale}
-        zoomFalloffSpeed={zoomFalloffSpeed}
-        heatRadiusScale={heatRadiusScale}
-        heatZoomRadiusGrowth={heatZoomRadiusGrowth}
-      />
+    <div className="map-view relative h-screen pb-20 overflow-hidden">
+      <div className="map-view__canvas absolute inset-0">
+        <MapLibreMap
+          features={visibleFeatures}
+          activityScans={activityScans}
+          generalHeatmap={generalHeatmap}
+          campaignHeatmap={campaignHeatmap}
+          userLocation={userLoc}
+          recenterVersion={recenterVersion}
+          onMarkerClick={handleMarkerClick}
+          onMapClick={handleMapClick}
+          heatIntensityScale={heatIntensityScale}
+          zoomFalloffSpeed={zoomFalloffSpeed}
+          heatRadiusScale={heatRadiusScale}
+          heatZoomRadiusGrowth={heatZoomRadiusGrowth}
+        />
+      </div>
 
-      <div className="absolute top-0 left-0 right-0 p-4 z-10 pointer-events-none space-y-2">
+      <div className="map-view__controls absolute top-0 left-0 right-0 p-4 z-10 pointer-events-none space-y-2">
         <div className="glass-strong hairline rounded-[14px] px-3 py-2 pointer-events-auto shadow-lg shadow-black/40">
           <button
             type="button"
@@ -338,7 +341,7 @@ export function MapScreen({ onNavigate }: Props) {
       </div>
 
       {!panelOpen && nearbyCount > 0 && (
-        <div className="absolute top-28 left-4 right-4 z-10 pointer-events-none">
+        <div className="map-view__nearby absolute top-28 left-4 right-4 z-10 pointer-events-none">
           <div className="glass rounded-[10px] px-3 py-2 flex items-center gap-2 animate-fade-in">
             <Target className="w-3.5 h-3.5 text-gold flex-shrink-0" />
             <p className="text-[11px] text-text-primary"><span className="text-gold font-medium">{nearbyCount}</span> {nearbyCount === 1 ? 'mission' : 'missions'} nearby</p>
@@ -346,12 +349,12 @@ export function MapScreen({ onNavigate }: Props) {
         </div>
       )}
 
-      <button onClick={recenter} className="absolute right-4 bottom-28 z-10 w-10 h-10 glass-strong hairline rounded-full flex items-center justify-center active:scale-90 transition-transform">
+      <button onClick={recenter} aria-label="Center map on my location" className="map-view__recenter absolute right-4 bottom-28 z-10 w-10 h-10 glass-strong hairline rounded-full flex items-center justify-center active:scale-90 transition-transform">
         <Navigation className="w-4 h-4 text-gold" />
       </button>
 
       {!panelOpen && (
-        <div className="absolute bottom-24 left-4 right-4 z-10 pointer-events-none">
+        <div className="map-view__legend absolute bottom-24 left-4 right-4 z-10 pointer-events-none">
           <div className="glass-strong rounded-[12px] px-4 py-3 flex items-center justify-between pointer-events-auto">
             <div>
               <p className="text-[10px] text-text-muted uppercase tracking-wide">{features.length} locations</p>
@@ -366,9 +369,9 @@ export function MapScreen({ onNavigate }: Props) {
       )}
 
       {panelOpen && selected && (
-        <div className="fixed inset-0 z-50 max-w-lg mx-auto" onClick={() => setPanelOpen(false)}>
+        <div className="map-view__details fixed inset-0 z-50 max-w-lg mx-auto" onClick={() => setPanelOpen(false)}>
           <div className="absolute inset-0 bg-black/40 animate-fade-in" />
-          <div className="absolute bottom-0 left-0 right-0 bg-bg-secondary rounded-t-[16px] hairline-t animate-slide-up max-h-[72%] overflow-y-auto no-scrollbar" onClick={(e) => e.stopPropagation()}>
+          <div className="map-view__place absolute bottom-0 left-0 right-0 bg-bg-secondary rounded-t-[16px] hairline-t animate-slide-up max-h-[72%] overflow-y-auto no-scrollbar" onClick={(e) => e.stopPropagation()}>
             <div className="sticky top-0 bg-bg-secondary pt-3 pb-2 z-10"><div className="w-10 h-1 bg-white/15 rounded-full mx-auto" /></div>
             <div className="px-5 pb-6">
               <div className="flex items-start justify-between mb-4">
@@ -378,7 +381,7 @@ export function MapScreen({ onNavigate }: Props) {
                   <p className="text-xs text-text-muted mt-1">{selected.location.address}</p>
                   {selected.location.description && <p className="text-sm text-text-muted mt-2">{selected.location.description}</p>}
                 </div>
-                <button onClick={() => setPanelOpen(false)} className="text-text-subtle hover:text-text-primary mt-1"><X className="w-5 h-5" /></button>
+                <button onClick={() => setPanelOpen(false)} aria-label="Close location details" className="text-text-subtle hover:text-text-primary mt-1"><X className="w-5 h-5" /></button>
               </div>
               {selectedDist !== null && <div className="flex items-center gap-2 mb-4 text-text-subtle"><Navigation className="w-3.5 h-3.5" /><span className="text-[11px]">{formatDistance(selectedDist)}</span></div>}
               <div className="mb-5">

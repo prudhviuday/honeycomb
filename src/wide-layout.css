@@ -5,7 +5,7 @@
 
 /* Leave narrow and short landscape windows on the existing phone layout. */
 @media (min-width: 48rem) and (min-height: 31rem) {
-  .wide-shell:not([data-view="map"]),
+  .wide-shell,
   .wide-movie-page {
     width: calc(100% - 3rem);
     max-width: 52rem;
@@ -37,14 +37,14 @@
 }
 
 @media (min-width: 64rem) and (min-height: 31rem) {
-  .wide-shell:not([data-view="map"]) {
+  .wide-shell {
     width: 100%;
     max-width: 86rem;
     overflow-x: clip;
     border: 0;
   }
 
-  .wide-shell:not([data-view="map"]) > main {
+  .wide-shell > main {
     overflow: visible;
     padding: 0 clamp(1.25rem, 3vw, 3rem) 2.5rem;
   }
@@ -55,7 +55,7 @@
     margin-inline: auto;
   }
 
-  .wide-shell:not([data-view="map"]) > nav {
+  .wide-shell > nav {
     position: sticky;
     inset: 0 auto auto;
     order: -1;
@@ -66,7 +66,7 @@
     border-bottom: 1px solid var(--line);
   }
 
-  .wide-shell:not([data-view="map"]) > nav .honey-nav-pill {
+  .wide-shell > nav .honey-nav-pill {
     gap: .6rem;
     margin-inline: auto;
     padding: 0;
@@ -76,7 +76,7 @@
     backdrop-filter: none;
   }
 
-  .wide-shell:not([data-view="map"]) > nav :is(.honey-nav-button, .honey-nav-scan) {
+  .wide-shell > nav :is(.honey-nav-button, .honey-nav-scan) {
     flex: 0 0 auto;
     flex-direction: row;
     width: auto;
@@ -88,7 +88,7 @@
     transform: none;
   }
 
-  .wide-shell:not([data-view="map"]) > nav .honey-nav-label {
+  .wide-shell > nav .honey-nav-label {
     max-width: none;
     max-height: none;
     margin: 0;
@@ -97,7 +97,7 @@
     font-size: .85rem;
   }
 
-  .wide-shell:not([data-view="map"]) > nav .honey-nav-button-active::after {
+  .wide-shell > nav .honey-nav-button-active::after {
     display: none;
   }
 
