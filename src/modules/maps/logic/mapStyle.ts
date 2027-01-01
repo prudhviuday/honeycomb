@@ -1,4 +1,4 @@
-import type { FillExtrusionLayerSpecification, StyleSpecification } from 'maplibre-gl';
+import type { ExpressionSpecification, FillExtrusionLayerSpecification, StyleSpecification } from 'maplibre-gl';
 
 export const honeybadgerMapStyle =
   'https://tiles.openfreemap.org/styles/dark' as unknown as StyleSpecification;
@@ -113,6 +113,13 @@ export const honeycombRoadGlowLayers = [
   },
 ];
 
+const buildingBase: ExpressionSpecification = [
+  'max', 0, ['coalesce', ['get', 'render_min_height'], ['get', 'min_height'], 0],
+];
+const buildingTop: ExpressionSpecification = [
+  'max', buildingBase, ['coalesce', ['get', 'render_height'], ['get', 'height'], 8],
+];
+
 export const honeycombBuildingLayer: FillExtrusionLayerSpecification = {
   id: 'honeycomb-3d-buildings',
   type: 'fill-extrusion' as const,
@@ -138,13 +145,16 @@ export const honeycombBuildingLayer: FillExtrusionLayerSpecification = {
       14,
       0,
       15,
-      ['coalesce', ['get', 'render_height'], ['get', 'height'], 8],
+      buildingTop,
     ],
     'fill-extrusion-base': [
-      'coalesce',
-      ['get', 'render_min_height'],
-      ['get', 'min_height'],
+      'interpolate',
+      ['linear'],
+      ['zoom'],
+      14,
       0,
+      15,
+      buildingBase,
     ],
     'fill-extrusion-opacity': 0.82,
     'fill-extrusion-vertical-gradient': true,

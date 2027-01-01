@@ -432,6 +432,9 @@ export function MapLibreMap({
       touchPitch: false,
     });
 
+    // A narrower field of view keeps tall buildings closer to upright
+    // at the edges of the pitched Maps view.
+    if (nightStreets) map.setVerticalFieldOfView(24);
     map.touchZoomRotate.disableRotation();
     map.addControl(
       new maplibregl.AttributionControl({ compact: true }),
