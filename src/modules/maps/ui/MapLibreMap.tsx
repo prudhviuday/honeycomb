@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Minus, Navigation, Plus } from "lucide-react";
 import * as maplibregl from "maplibre-gl";
 import { setWorkerUrl } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
@@ -27,7 +28,6 @@ interface Props {
   userLocation: { lng: number; lat: number } | null;
   onMarkerClick: (feature: MapFeature) => void;
   onMapClick: () => void;
-  recenterVersion?: number;
   fitActivity?: boolean;
   nightStreets?: boolean;
   campaignCenter?: { lng: number; lat: number };
@@ -46,6 +46,11 @@ const GENERAL_HEAT_SOURCE = "honeycomb-general-location-heat";
 const CAMPAIGN_HEAT_SOURCE = "honeycomb-campaign-location-heat";
 const GENERAL_HEAT_LAYER = "honeycomb-general-location-heat-layer";
 const CAMPAIGN_HEAT_LAYER = "honeycomb-campaign-location-heat-layer";
+const NIGHT_CITY_ZOOM = 12.6;
+
+function nightCamera(width: number) {
+  return { pitch: width < 600 ? 43 : 57, bearing: -14 };
+}
 
 function buildHeatmapGeoJSON(points: HeatmapPoint[]): GeoJSON.FeatureCollection {
   return {
@@ -387,7 +392,6 @@ export function MapLibreMap({
   userLocation,
   onMarkerClick,
   onMapClick,
-  recenterVersion = 0,
   fitActivity = false,
   nightStreets = false,
   campaignCenter,
@@ -402,6 +406,8 @@ export function MapLibreMap({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const liveCameraRef = useRef<maplibregl.CameraOptions | null>(null);
+  const preferAngledRef = useRef(nightStreets);
+  const [angledView, setAngledView] = useState(nightStreets);
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
   const onMarkerClickRef = useRef(onMarkerClick);
   const onMapClickRef = useRef(onMapClick);
@@ -421,12 +427,11 @@ export function MapLibreMap({
       container: containerRef.current,
       style: honeybadgerMapStyle,
       center: initialLocation ? [initialLocation.lng, initialLocation.lat] : CHENNAI,
-      zoom: nightStreets ? 12.25 : initialLocation ? 12 : 6,
+      zoom: nightStreets ? NIGHT_CITY_ZOOM : initialLocation ? 12 : 6,
       minZoom: 0,
       maxZoom: DETAILED_MAX_ZOOM,
       attributionControl: false,
-      pitch: nightStreets ? (containerRef.current.clientWidth < 600 ? 32 : 46) : 0,
-      bearing: 0,
+      ...(nightStreets ? nightCamera(containerRef.current.clientWidth) : { pitch: 0, bearing: 0 }),
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
@@ -434,7 +439,10 @@ export function MapLibreMap({
 
     // A narrower field of view keeps tall buildings closer to upright
     // at the edges of the pitched Maps view.
-    if (nightStreets) map.setVerticalFieldOfView(24);
+    if (nightStreets) {
+      map.setVerticalFieldOfView(24);
+      map.on("pitchend", () => setAngledView(map.getPitch() > 0));
+    }
     map.touchZoomRotate.disableRotation();
     map.addControl(
       new maplibregl.AttributionControl({ compact: true }),
@@ -514,7 +522,10 @@ export function MapLibreMap({
     const map = mapRef.current;
     if (!map) return;
     if (!demoHeatmap) {
-      if (liveCameraRef.current) map.jumpTo(liveCameraRef.current);
+      if (liveCameraRef.current) {
+        preferAngledRef.current = (liveCameraRef.current.pitch ?? 0) > 0;
+        map.jumpTo(liveCameraRef.current);
+      }
       liveCameraRef.current = null;
       return;
     }
@@ -524,14 +535,15 @@ export function MapLibreMap({
     if (demoCity) {
       map.easeTo({
         center: [demoCity.longitude, demoCity.latitude],
-        zoom: 12.25,
-        pitch: liveCameraRef.current.pitch,
+        zoom: NIGHT_CITY_ZOOM,
+        ...(preferAngledRef.current ? nightCamera(map.getContainer().clientWidth) : { pitch: 0, bearing: 0 }),
         duration: 550,
       });
     } else {
       map.fitBounds([[71.8, 12.4], [89.0, 29.2]], {
         padding: { top: 84, bottom: 90, left: 28, right: 28 },
         pitch: 0,
+        bearing: 0,
         maxZoom: 5.9,
         duration: 550,
       });
@@ -651,7 +663,7 @@ export function MapLibreMap({
         center: [userLocation.lng, userLocation.lat],
         zoom: 12,
         pitch: map.getPitch(),
-        bearing: 0,
+        bearing: map.getBearing(),
         duration: 650,
       });
     };
@@ -663,20 +675,6 @@ export function MapLibreMap({
       map.off("load", centerOnUser);
     };
   }, [userLocation, campaignCenter, demoHeatmap]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !recenterVersion || !userLocation || !map.getSource(GENERAL_HEAT_SOURCE))
-      return;
-
-    map.flyTo({
-      center: [userLocation.lng, userLocation.lat],
-      zoom: Math.max(map.getZoom(), 12),
-      pitch: map.getPitch(),
-      bearing: 0,
-      duration: 650,
-    });
-  }, [recenterVersion]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -724,5 +722,46 @@ export function MapLibreMap({
     };
   }, [features, fitFeatures]);
 
-  return <div ref={containerRef} className="absolute inset-0" />;
+  const toggleAngle = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    const useAngle = map.getPitch() < 1;
+    preferAngledRef.current = useAngle;
+    map.easeTo({ ...(useAngle ? nightCamera(map.getContainer().clientWidth) : { pitch: 0, bearing: 0 }), duration: 500 });
+  };
+
+  const centerOnLocation = () => {
+    const map = mapRef.current;
+    if (!map || !userLocation) return;
+    map.flyTo({ center: userLocation, zoom: Math.max(map.getZoom(), 12), duration: 650 });
+  };
+
+  return (
+    <>
+      <div ref={containerRef} className="absolute inset-0" />
+      {nightStreets && (
+        <nav className="map-view__tools" aria-label="Map view controls">
+          <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => mapRef.current?.zoomIn()}>
+            <Plus className="h-4 w-4" />
+          </button>
+          <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => mapRef.current?.zoomOut()}>
+            <Minus className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            aria-label={angledView ? "Switch to flat map" : "Switch to angled map"}
+            title={angledView ? "Switch to flat map" : "Switch to angled map"}
+            onClick={toggleAngle}
+          >
+            {angledView ? "2D" : "3D"}
+          </button>
+          {userLocation && (
+            <button type="button" aria-label="Center map on my location" title="Center map on my location" onClick={centerOnLocation}>
+              <Navigation className="h-4 w-4" />
+            </button>
+          )}
+        </nav>
+      )}
+    </>
+  );
 }

@@ -33,7 +33,6 @@ export function MapScreen({ onNavigate }: Props) {
   const [userLoc, setUserLoc] = useState<{ lng: number; lat: number } | null>(null);
   const [query, setQuery] = useState('');
   const [locationVersion, setLocationVersion] = useState(0);
-  const [recenterVersion, setRecenterVersion] = useState(0);
   const [heatIntensityScale, setHeatIntensityScale] = useState(1);
   const [zoomFalloffSpeed, setZoomFalloffSpeed] = useState(1 / 3);
   const [heatRadiusScale, setHeatRadiusScale] = useState(2 / 7);
@@ -139,9 +138,6 @@ export function MapScreen({ onNavigate }: Props) {
     setPanelOpen(true);
   };
   const handleMapClick = () => setPanelOpen(false);
-  const recenter = () => {
-    if (userLoc) setRecenterVersion((value) => value + 1);
-  };
   const addDemoLocations = () => {
     setDemoPoints((current) => {
       const existing = current ?? [];
@@ -182,7 +178,6 @@ export function MapScreen({ onNavigate }: Props) {
           generalHeatmap={demoPoints ?? generalHeatmap}
           campaignHeatmap={demoPoints ?? campaignHeatmap}
           userLocation={demoPoints ? null : userLoc}
-          recenterVersion={recenterVersion}
           onMarkerClick={handleMarkerClick}
           onMapClick={handleMapClick}
           heatIntensityScale={heatIntensityScale}
@@ -412,16 +407,14 @@ export function MapScreen({ onNavigate }: Props) {
         </div>
       )}
 
-      {!demoPoints && <button onClick={recenter} aria-label="Center map on my location" className="map-view__recenter absolute right-4 bottom-28 z-10 w-10 h-10 glass-strong hairline rounded-full flex items-center justify-center active:scale-90 transition-transform">
-        <Navigation className="w-4 h-4 text-gold" />
-      </button>}
-
       {!panelOpen && (
         <div className="map-view__legend absolute bottom-24 left-4 right-4 z-10 pointer-events-none">
           {demoPoints ? (
             <div className="glass-strong rounded-[12px] px-4 py-3">
               <p role="status" className="text-sm font-medium text-pink-100">{demoPoints.length.toLocaleString()} sample locations across {demoHeatmapCities.length} cities</p>
-              <p className="mt-0.5 text-[10px] text-text-muted">Brighter areas show higher sample activity.</p>
+              <div className="map-view__heat-key">
+                <span>Less activity</span><span aria-hidden="true" /><span>More activity</span>
+              </div>
             </div>
           ) : (
           <div className="glass-strong rounded-[12px] px-4 py-3 flex items-center justify-between pointer-events-auto">

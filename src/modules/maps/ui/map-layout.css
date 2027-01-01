@@ -5,7 +5,70 @@
   height: 100%;
 }
 
+.map-view {
+  --map-panel: #10252a;
+  --map-line: #365960;
+}
+
+.map-view :is(.map-view__controls, .map-view__legend) .glass-strong {
+  background: color-mix(in srgb, var(--map-panel) 94%, transparent);
+  border: 1px solid var(--map-line);
+}
+
+.map-view__tools {
+  position: absolute;
+  right: 1rem;
+  bottom: 11.5rem;
+  z-index: 9;
+  display: grid;
+  overflow: hidden;
+  border-radius: .875rem;
+  border: 1px solid var(--map-line);
+  background: var(--map-panel);
+  box-shadow: 0 6px 24px #0005;
+}
+
+.map-view__tools button {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  min-height: 2.75rem;
+  color: #deeff1;
+  font-size: .75rem;
+  font-weight: 700;
+}
+
+.map-view__tools button + button {
+  border-top: 1px solid var(--map-line);
+}
+
+.map-view__tools button:is(:hover, :focus-visible) {
+  background: #23444b;
+  outline-offset: -3px;
+}
+
+.map-view__heat-key {
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+  margin-top: .375rem;
+  font-size: .65rem;
+  color: var(--text-muted);
+}
+
+.map-view__heat-key span[aria-hidden] {
+  flex: 1;
+  height: .25rem;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #602241, #e64b92, #ffcfdf);
+}
+
 @media (min-width: 35rem) and (max-height: 30.99rem) and (orientation: landscape) {
+  .map-view__tools {
+    top: 1rem;
+    bottom: auto;
+  }
+
   .map-view .map-view__controls {
     right: auto;
     width: min(23rem, 60%);
@@ -27,6 +90,11 @@
 }
 
 @media (min-width: 48rem) and (min-height: 31rem) {
+  .map-view__tools {
+    top: 1rem;
+    bottom: auto;
+  }
+
   .wide-shell[data-view="map"] > main {
     padding: 1rem 0;
   }
@@ -50,6 +118,7 @@
   .map-view .map-view__nearby {
     top: 1rem;
     left: auto;
+    right: 4.75rem;
     width: min(14rem, 34%);
   }
 
@@ -87,7 +156,7 @@
     height: calc(100dvh - 6rem);
     min-height: 25rem;
     padding: 1rem;
-    background: var(--bg-secondary);
+    background: #101d25;
   }
 
   .map-view .map-view__canvas {
@@ -123,13 +192,9 @@
   .map-view .map-view__nearby {
     top: 2rem;
     left: calc(var(--map-sidebar-width) + 3rem);
+    right: auto;
     width: max-content;
     max-width: calc(100% - var(--map-sidebar-width) - 5rem);
-  }
-
-  .map-view .map-view__recenter {
-    right: 2rem;
-    bottom: 3rem;
   }
 
   .map-view .map-view__details {
