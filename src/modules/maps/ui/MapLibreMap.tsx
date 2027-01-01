@@ -15,7 +15,7 @@ import {
   setPinkStreetIntensity, trackPinkStreets,
 } from "@/modules/maps/logic/pinkNightMap";
 import type { MapFeature } from "@/modules/maps/logic/mapData";
-import type { DemoHeatmapCity } from "@/modules/maps/logic/demoHeatmap";
+import { demoLocationsPerBatch, type DemoHeatmapCity } from "@/modules/maps/logic/demoHeatmap";
 import type { Scan, HeatmapPoint } from "@/modules/maps/types";
 import { createCampaignMarker, createUserMarker } from "@/lib/mapMarkers";
 
@@ -72,9 +72,6 @@ function buildHeatmapGeoJSON(points: HeatmapPoint[]): GeoJSON.FeatureCollection 
 const GENERAL_INTENSITY_STOPS: Array<[number, number]> = [
   [0, 0.75], [2, 0.75], [5, 0.95], [8, 1.2], [11, 1.45], [14, 1.7], [18, 2.0],
 ];
-const DEMO_INTENSITY_STOPS: Array<[number, number]> = [
-  [0, 0.16], [5, 0.22], [8, 0.5], [11, 1.45], [14, 1.7], [18, 2.0],
-];
 const CAMPAIGN_INTENSITY_STOPS: Array<[number, number]> = [
   [7, 0.95], [9, 1.15], [11, 1.45], [14, 1.8], [18, 2.1],
 ];
@@ -102,13 +99,19 @@ function applyHeatmapIntensity(
   map: maplibregl.Map,
   scale: number,
   falloffSpeed: number,
-  demoHeatmap: boolean,
+  demoBatchCount: number,
 ) {
+  // At country scale a city's sample points overlap on screen. Normalize their
+  // combined contribution so adding batches doesn't turn the glow into a disk.
+  const generalStops: Array<[number, number]> = demoBatchCount
+    ? [[0, 0.15 / demoBatchCount], [5, 0.22 / demoBatchCount], [8, 0.36 / demoBatchCount],
+      [9.5, 0.65 / demoBatchCount], [12, 1.55], [14, 1.7], [18, 2]]
+    : GENERAL_INTENSITY_STOPS;
   if (map.getLayer(GENERAL_HEAT_LAYER)) {
     map.setPaintProperty(
       GENERAL_HEAT_LAYER,
       "heatmap-intensity",
-      buildIntensityExpression(demoHeatmap ? DEMO_INTENSITY_STOPS : GENERAL_INTENSITY_STOPS, scale, falloffSpeed),
+      buildIntensityExpression(generalStops, scale, falloffSpeed),
     );
   }
   if (map.getLayer(CAMPAIGN_HEAT_LAYER)) {
@@ -124,6 +127,7 @@ function buildRadiusExpression(
   radiusScale: number,
   zoomRadiusGrowth: number,
   baseRadius: number,
+  compactOverview = false,
 ): maplibregl.ExpressionSpecification {
   const overallMultiplier = 0.2 + Math.max(0, Math.min(1, radiusScale)) * 2.8;
   const growth = Math.max(0, Math.min(1, zoomRadiusGrowth));
@@ -138,7 +142,9 @@ function buildRadiusExpression(
   ];
   const adjustedStops: (number | string)[] = [];
   for (const [zoom, radius] of stops) {
-    adjustedStops.push(zoom, Number((radius * overallMultiplier).toFixed(2)));
+    const scaledRadius = radius * overallMultiplier;
+    const overviewRadius = Math.min(zoom <= 5 ? 18 : 26, scaledRadius * 0.68);
+    adjustedStops.push(zoom, Number((compactOverview && zoom <= 8 ? overviewRadius : scaledRadius).toFixed(2)));
   }
   return ["interpolate", ["linear"], ["zoom"], ...adjustedStops] as maplibregl.ExpressionSpecification;
 }
@@ -157,7 +163,7 @@ function applyHeatmapControls(
     map.setPaintProperty(
       GENERAL_HEAT_LAYER,
       "heatmap-radius",
-      buildRadiusExpression(radiusScale, zoomRadiusGrowth, demoHeatmap ? 14 : 20),
+      buildRadiusExpression(radiusScale, zoomRadiusGrowth, demoHeatmap ? 14 : 20, demoHeatmap),
     );
   }
   if (map.getLayer(CAMPAIGN_HEAT_LAYER)) {
@@ -401,6 +407,7 @@ export function MapLibreMap({
   const onMapClickRef = useRef(onMapClick);
   const activityScansRef = useRef(activityScans);
   const hasInitializedLocationRef = useRef(false);
+  const demoBatchCount = demoHeatmap ? Math.max(1, generalHeatmap.length / demoLocationsPerBatch) : 0;
 
   activityScansRef.current = activityScans;
   onMarkerClickRef.current = onMarkerClick;
@@ -467,7 +474,7 @@ export function MapLibreMap({
     const map = mapRef.current;
     if (!map) return;
     const applyWhenReady = () => {
-      applyHeatmapIntensity(map, heatIntensityScale, zoomFalloffSpeed, demoHeatmap);
+      applyHeatmapIntensity(map, heatIntensityScale, zoomFalloffSpeed, demoBatchCount);
       if (nightStreets) setPinkStreetIntensity(map, heatIntensityScale, zoomFalloffSpeed);
     };
     if (map.getLayer(GENERAL_HEAT_LAYER)) applyWhenReady();
@@ -475,7 +482,7 @@ export function MapLibreMap({
     return () => {
       map.off("load", applyWhenReady);
     };
-  }, [heatIntensityScale, zoomFalloffSpeed, nightStreets, demoHeatmap]);
+  }, [heatIntensityScale, zoomFalloffSpeed, nightStreets, demoBatchCount]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -487,11 +494,13 @@ export function MapLibreMap({
     const map = mapRef.current;
     if (!map || !nightStreets) return;
     const update = () => {
-      // Make the demo hotspots visible at the national scale. Street lighting
-      // and the city-level activity overlay continue to use the same renderer.
+      // Keep the detailed campaign layer from doubling the demo overview glow.
       map.setPaintProperty(GENERAL_HEAT_LAYER, "heatmap-opacity", demoHeatmap
-        ? ["interpolate", ["linear"], ["zoom"], 5, 0.88, 8, 0.78, 12, 0.44, 16, 0.3]
+        ? ["interpolate", ["linear"], ["zoom"], 3, 0.42, 5, 0.65, 8, 0.68, 12, 0.44, 16, 0.3]
         : 0.12);
+      map.setPaintProperty(CAMPAIGN_HEAT_LAYER, "heatmap-opacity", demoHeatmap
+        ? ["interpolate", ["linear"], ["zoom"], 9, 0, 11, 0.23]
+        : 0.23);
     };
     if (map.getLayer(GENERAL_HEAT_LAYER)) update();
     else map.once("load", update);
