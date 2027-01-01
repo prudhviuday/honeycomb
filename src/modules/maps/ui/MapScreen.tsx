@@ -9,6 +9,7 @@ import { buildMapFeatures, calculateDistance, formatDistance, type MapFeature } 
 import { MapLibreMap } from '@/modules/maps/ui/MapLibreMap';
 import type { Campaign } from '@/modules/shared/types';
 import type { Scan, HeatmapPoint } from '@/modules/maps/types';
+import { isInHyderabad } from '@/modules/maps/logic/pinkNightActivity';
 import './map-layout.css';
 
 interface Props {
@@ -146,6 +147,7 @@ export function MapScreen({ onNavigate }: Props) {
     );
   }
 
+  const pinkNightPilot = features.some(({ location }) => isInHyderabad(location.longitude, location.latitude));
   const selectedDist = selected && userLoc
     ? calculateDistance(userLoc.lat, userLoc.lng, selected.location.latitude, selected.location.longitude)
     : null;
@@ -154,6 +156,8 @@ export function MapScreen({ onNavigate }: Props) {
     <div className="map-view relative h-screen pb-20 overflow-hidden">
       <div className="map-view__canvas absolute inset-0">
         <MapLibreMap
+          key={pinkNightPilot ? 'hyderabad-night' : 'standard'}
+          pinkNightPilot={pinkNightPilot}
           features={visibleFeatures}
           activityScans={activityScans}
           generalHeatmap={generalHeatmap}
@@ -359,6 +363,7 @@ export function MapScreen({ onNavigate }: Props) {
             <div>
               <p className="text-[10px] text-text-muted uppercase tracking-wide">{features.length} locations</p>
               <p className="text-sm text-text-primary font-medium">{scannedCount} explored</p>
+              {pinkNightPilot && <p className="mt-0.5 text-[10px] text-pink-200">Pink streets · Nearby campaign activity</p>}
             </div>
             <div className="flex items-center gap-2">
               <div className="w-2 h-2 rounded-full bg-gold" /><span className="text-[10px] text-text-muted">Available</span>
