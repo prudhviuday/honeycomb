@@ -1,8 +1,11 @@
 import type { Feature, LineString, MultiLineString } from "geojson";
-import type { ExpressionSpecification, GeoJSONSource, LineLayerSpecification, Map } from "maplibre-gl";
+import type {
+  ExpressionSpecification, GeoJSONSource, LineLayerSpecification, Map as MapLibreMap,
+  MapSourceDataEvent, VectorTileSource,
+} from "maplibre-gl";
 import {
   buildGlowingStreets, groupStreetActivity, PINK_MIN_ZOOM,
-} from "./pinkNightActivity";
+} from "./pinkNightActivity.ts";
 import type { HeatmapPoint } from "@/modules/maps/types";
 
 const BASE_SOURCE = "openmaptiles";
@@ -11,6 +14,8 @@ const NIGHT_HALO = "night-street-halo";
 const HALO = "activity-street-halo";
 const BODY = "activity-street-light";
 const CORE = "activity-street-core";
+const MAX_CACHED_COVERAGES = 4;
+const EMPTY_STREETS: ReturnType<typeof buildGlowingStreets> = { type: "FeatureCollection", features: [] };
 const majorRoads = ["motorway", "trunk", "primary"];
 const connectingRoads = ["secondary", "tertiary"];
 const localRoads = ["minor", "residential", "unclassified", "living_street", "service"];
@@ -27,7 +32,7 @@ export const pinkActivityColors: ExpressionSpecification = [
   0.65, "rgba(234,95,149,0.62)", 0.85, "rgba(255,148,186,0.85)", 1, "#ffc8dc",
 ];
 
-export function applyPinkNightPalette(map: Map) {
+export function applyPinkNightPalette(map: MapLibreMap) {
   for (const layer of map.getStyle().layers) {
     if (layer.type === "background") {
       map.setPaintProperty(layer.id, "background-color", "#101921");
@@ -59,7 +64,7 @@ export function applyPinkNightPalette(map: Map) {
   }
 }
 
-export function addPinkStreetLayers(map: Map) {
+export function addPinkStreetLayers(map: MapLibreMap) {
   const baseLayers = map.getStyle().layers;
   // Keep the glow above every base road pass and under the remaining labels.
   let lastRoadIndex = -1;
@@ -123,7 +128,7 @@ export function addPinkStreetLayers(map: Map) {
   }
 }
 
-export function setPinkStreetDetail(map: Map, liteMode: boolean) {
+export function setPinkStreetDetail(map: MapLibreMap, liteMode: boolean) {
   for (const id of [NIGHT_HALO, HALO, BODY, CORE]) {
     if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", liteMode ? "none" : "visible");
   }
@@ -133,7 +138,7 @@ export function setPinkStreetDetail(map: Map, liteMode: boolean) {
   }
 }
 
-export function setPinkStreetIntensity(map: Map, scale: number, falloff: number) {
+export function setPinkStreetIntensity(map: MapLibreMap, scale: number, falloff: number) {
   if (!map.getLayer(HALO)) return;
   const base = Math.max(0, Math.min(1, scale));
   const lowZoom = 0.48 + 0.38 * (1 - falloff);
@@ -146,28 +151,53 @@ export function setPinkStreetIntensity(map: Map, scale: number, falloff: number)
   }
 }
 
-export function trackPinkStreets(map: Map, points: HeatmapPoint[]) {
+export function trackPinkStreets(map: MapLibreMap, points: HeatmapPoint[]) {
   const cells = groupStreetActivity(points);
+  // Keep coverage snapshots local to this set of activity points. Changing
+  // campaign data or leaving Full mode discards them with the tracker.
+  const cache = new Map<string, { tiles: Set<string>; network: ReturnType<typeof buildGlowingStreets> }>();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let cleared = false;
+  let published: ReturnType<typeof buildGlowingStreets> | undefined;
+  const publish = (source: GeoJSONSource, network: ReturnType<typeof buildGlowingStreets>) => {
+    const next = network.features.length ? network : EMPTY_STREETS;
+    if (next === published) return;
+    source.setData(next);
+    published = next;
+  };
+
   const update = () => {
-    const source = map.getSource(STREET_SOURCE) as GeoJSONSource | undefined;
-    if (!source) return;
+    const source = map.getSource<GeoJSONSource>(STREET_SOURCE);
+    if (!source || map.isMoving()) return;
     const bounds = map.getBounds();
     const margin = 0.012;
-    const roadsAvailable = cells.size && map.getZoom() >= PINK_MIN_ZOOM && map.getSource(BASE_SOURCE) &&
+    const centerLongitude = bounds.getCenter().lng;
+    const basemap = map.getSource<VectorTileSource>(BASE_SOURCE);
+    const roadsAvailable = cells.size && map.getZoom() >= PINK_MIN_ZOOM && basemap &&
       points.some(({ longitude, latitude }) => {
-        const wrappedLongitude = longitude + 360 * Math.round((bounds.getCenter().lng - longitude) / 360);
+        const wrappedLongitude = longitude + 360 * Math.round((centerLongitude - longitude) / 360);
         return wrappedLongitude >= bounds.getWest() - margin && wrappedLongitude <= bounds.getEast() + margin &&
           latitude >= bounds.getSouth() - margin && latitude <= bounds.getNorth() + margin;
       });
 
-    if (!roadsAvailable) {
-      // Always clear the source on the first update, including after the campaign changes.
-      if (!cleared) source.setData({ type: "FeatureCollection", features: [] });
-      cleared = true;
+    if (!roadsAvailable || !basemap) {
+      publish(source, EMPTY_STREETS);
       return;
     }
+    // A query made while tiles are loading can include temporary parent tiles.
+    // Keep the last glow until the basemap settles and only cache complete views.
+    if (!map.isSourceLoaded(BASE_SOURCE)) return;
+    const tiles = new Set(map.coveringTiles({
+      tileSize: basemap.tileSize, minzoom: basemap.minzoom, maxzoom: basemap.maxzoom,
+    }).map(({ canonical }) => canonical.key));
+    const key = [...tiles].sort().join("/");
+    const cached = cache.get(key);
+    if (cached) {
+      cache.delete(key);
+      cache.set(key, cached);
+      publish(source, cached.network);
+      return;
+    }
+
     const roads = map.querySourceFeatures(BASE_SOURCE, {
       sourceLayer: "transportation",
       filter: roadFilter,
@@ -175,15 +205,28 @@ export function trackPinkStreets(map: Map, points: HeatmapPoint[]) {
       feature.geometry.type === "LineString" || feature.geometry.type === "MultiLineString");
 
     const network = buildGlowingStreets(roads, cells);
-    if (!cleared || network.features.length) source.setData(network);
-    cleared = network.features.length === 0;
+    cache.set(key, { tiles, network });
+    if (cache.size > MAX_CACHED_COVERAGES) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    publish(source, network);
   };
   const schedule = () => {
     clearTimeout(timer);
     timer = setTimeout(update, 100);
   };
-  const tilesLoaded = (event: { sourceId?: string; isSourceLoaded?: boolean }) => {
-    if (event.sourceId === BASE_SOURCE && event.isSourceLoaded) schedule();
+  const tilesLoaded = (event: MapSourceDataEvent) => {
+    if (event.sourceId !== BASE_SOURCE) return;
+    if (event.sourceDataChanged || event.sourceDataType === "metadata" ||
+      (event.sourceDataType === "content" && !event.coord)) {
+      cache.clear();
+    } else if (event.coord) {
+      for (const [key, snapshot] of cache) {
+        if (snapshot.tiles.has(event.coord.canonical.key)) cache.delete(key);
+      }
+    }
+    if (event.isSourceLoaded) schedule();
   };
   if (map.getSource(STREET_SOURCE)) schedule();
   else map.once("load", schedule);
