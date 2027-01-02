@@ -422,7 +422,7 @@ export function MapScreen({ onNavigate }: Props) {
               <p className="text-[10px] text-text-muted uppercase tracking-wide">{features.length} locations</p>
               <p className="text-sm text-text-primary font-medium">{scannedCount} explored</p>
               <p className="mt-0.5 text-[10px] text-pink-200">
-                {hasLiveHeat ? 'Brightest streets show nearby campaign activity' : 'No recent activity for the heatmap'}
+                {hasLiveHeat ? 'Bright areas show nearby campaign activity' : 'No recent activity for the heatmap'}
               </p>
             </div>
             <div className="flex items-center gap-2">

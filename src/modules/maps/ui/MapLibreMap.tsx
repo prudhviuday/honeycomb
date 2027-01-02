@@ -13,7 +13,7 @@ import {
 } from "@/modules/maps/logic/mapStyle";
 import {
   addPinkStreetLayers, applyPinkNightPalette, pinkActivityColors,
-  setPinkStreetIntensity, trackPinkStreets,
+  setPinkStreetDetail, setPinkStreetIntensity, trackPinkStreets,
 } from "@/modules/maps/logic/pinkNightMap";
 import type { MapFeature } from "@/modules/maps/logic/mapData";
 import { demoLocationsPerBatch, type DemoHeatmapCity } from "@/modules/maps/logic/demoHeatmap";
@@ -58,7 +58,8 @@ function storedLiteMode() {
   }
 }
 
-function nightCamera(width: number) {
+function nightCamera(width: number, liteMode: boolean) {
+  if (liteMode) return { pitch: width < 600 ? 22 : 30, bearing: -6 };
   return { pitch: width < 600 ? 43 : 57, bearing: -14 };
 }
 
@@ -419,6 +420,7 @@ export function MapLibreMap({
   const preferAngledRef = useRef(nightStreets);
   const [angledView, setAngledView] = useState(nightStreets);
   const [liteMode, setLiteMode] = useState(() => nightStreets && storedLiteMode());
+  const liteModeRef = useRef(liteMode);
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
   const onMarkerClickRef = useRef(onMarkerClick);
   const onMapClickRef = useRef(onMapClick);
@@ -443,7 +445,7 @@ export function MapLibreMap({
       maxZoom: DETAILED_MAX_ZOOM,
       attributionControl: false,
       pixelRatio: liteMode ? Math.min(window.devicePixelRatio, LITE_PIXEL_RATIO) : undefined,
-      ...(nightStreets ? nightCamera(containerRef.current.clientWidth) : { pitch: 0, bearing: 0 }),
+      ...(nightStreets ? nightCamera(containerRef.current.clientWidth, liteMode) : { pitch: 0, bearing: 0 }),
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
@@ -512,23 +514,37 @@ export function MapLibreMap({
 
   useEffect(() => {
     const map = mapRef.current;
+    if (!map || !nightStreets) return;
+    const update = () => {
+      setPinkStreetDetail(map, liteMode);
+      if (map.getLayer(honeycombBuildingLayer.id)) {
+        map.setLayoutProperty(honeycombBuildingLayer.id, "visibility", liteMode ? "none" : "visible");
+      }
+    };
+    if (map.getLayer(GENERAL_HEAT_LAYER)) update();
+    else map.once("load", update);
+    return () => { map.off("load", update); };
+  }, [liteMode, nightStreets]);
+
+  useEffect(() => {
+    const map = mapRef.current;
     if (!map) return;
     const applyWhenReady = () => {
       applyHeatmapIntensity(map, heatIntensityScale, zoomFalloffSpeed, demoBatchCount);
-      if (nightStreets) setPinkStreetIntensity(map, heatIntensityScale, zoomFalloffSpeed);
+      if (nightStreets && !liteMode) setPinkStreetIntensity(map, heatIntensityScale, zoomFalloffSpeed);
     };
     if (map.getLayer(GENERAL_HEAT_LAYER)) applyWhenReady();
     else map.once("load", applyWhenReady);
     return () => {
       map.off("load", applyWhenReady);
     };
-  }, [heatIntensityScale, zoomFalloffSpeed, nightStreets, demoBatchCount]);
+  }, [heatIntensityScale, zoomFalloffSpeed, nightStreets, demoBatchCount, liteMode]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !nightStreets) return;
+    if (!map || !nightStreets || liteMode) return;
     return trackPinkStreets(map, campaignHeatmap);
-  }, [campaignHeatmap, nightStreets]);
+  }, [campaignHeatmap, nightStreets, liteMode]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -553,7 +569,10 @@ export function MapLibreMap({
     if (!demoHeatmap) {
       if (liveCameraRef.current) {
         preferAngledRef.current = (liveCameraRef.current.pitch ?? 0) > 0;
-        map.jumpTo(liveCameraRef.current);
+        map.jumpTo({
+          ...liveCameraRef.current,
+          ...(preferAngledRef.current && nightCamera(map.getContainer().clientWidth, liteModeRef.current)),
+        });
       }
       liveCameraRef.current = null;
       return;
@@ -565,7 +584,7 @@ export function MapLibreMap({
       map.easeTo({
         center: [demoCity.longitude, demoCity.latitude],
         zoom: NIGHT_CITY_ZOOM,
-        ...(preferAngledRef.current ? nightCamera(map.getContainer().clientWidth) : { pitch: 0, bearing: 0 }),
+        ...(preferAngledRef.current ? nightCamera(map.getContainer().clientWidth, liteModeRef.current) : { pitch: 0, bearing: 0 }),
         duration: 550,
       });
     } else {
@@ -756,7 +775,7 @@ export function MapLibreMap({
     if (!map) return;
     const useAngle = map.getPitch() < 1;
     preferAngledRef.current = useAngle;
-    map.easeTo({ ...(useAngle ? nightCamera(map.getContainer().clientWidth) : { pitch: 0, bearing: 0 }), duration: 500 });
+    map.easeTo({ ...(useAngle ? nightCamera(map.getContainer().clientWidth, liteMode) : { pitch: 0, bearing: 0 }), duration: 500 });
   };
 
   const centerOnLocation = () => {
@@ -767,7 +786,12 @@ export function MapLibreMap({
 
   const toggleLiteMode = () => {
     const next = !liteMode;
+    liteModeRef.current = next;
     setLiteMode(next);
+    const map = mapRef.current;
+    if (map && map.getPitch() > 0) {
+      map.easeTo({ ...nightCamera(map.getContainer().clientWidth, next), duration: 300 });
+    }
     try {
       localStorage.setItem(MAP_QUALITY_KEY, next ? "lite" : "full");
     } catch {

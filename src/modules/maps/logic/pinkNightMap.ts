@@ -7,6 +7,7 @@ import type { HeatmapPoint } from "@/modules/maps/types";
 
 const BASE_SOURCE = "openmaptiles";
 const STREET_SOURCE = "campaign-activity-streets";
+const NIGHT_HALO = "night-street-halo";
 const HALO = "activity-street-halo";
 const BODY = "activity-street-light";
 const CORE = "activity-street-core";
@@ -72,7 +73,7 @@ export function addPinkStreetLayers(map: Map) {
   // adds a separate white-pink highlight over nearby segments.
   const nightRoads: LineLayerSpecification[] = [
     {
-      id: "night-street-halo",
+      id: NIGHT_HALO,
       type: "line", source: BASE_SOURCE, "source-layer": "transportation", minzoom: 7,
       filter: roadFilter,
       layout: { "line-cap": "round", "line-join": "round" },
@@ -119,6 +120,16 @@ export function addPinkStreetLayers(map: Map) {
       },
     };
     map.addLayer(layer, before);
+  }
+}
+
+export function setPinkStreetDetail(map: Map, liteMode: boolean) {
+  for (const id of [NIGHT_HALO, HALO, BODY, CORE]) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", liteMode ? "none" : "visible");
+  }
+  if (liteMode) {
+    const source = map.getSource<GeoJSONSource>(STREET_SOURCE);
+    source?.setData({ type: "FeatureCollection", features: [] });
   }
 }
 
