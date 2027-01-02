@@ -47,6 +47,24 @@
   outline-offset: -3px;
 }
 
+.map-view__tools .map-view__quality {
+  gap: .125rem;
+  align-content: center;
+  font-size: .625rem;
+  line-height: 1rem;
+}
+
+.map-view__quality span {
+  border-radius: .25rem;
+  padding-inline: .3rem;
+  color: #a1b9be;
+}
+
+.map-view__quality span[data-current="true"] {
+  color: #f2fdff;
+  background: #31545b;
+}
+
 .map-view__heat-key {
   display: flex;
   gap: .5rem;

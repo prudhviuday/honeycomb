@@ -47,6 +47,16 @@ const CAMPAIGN_HEAT_SOURCE = "honeycomb-campaign-location-heat";
 const GENERAL_HEAT_LAYER = "honeycomb-general-location-heat-layer";
 const CAMPAIGN_HEAT_LAYER = "honeycomb-campaign-location-heat-layer";
 const NIGHT_CITY_ZOOM = 12.6;
+const LITE_PIXEL_RATIO = 1.5;
+const MAP_QUALITY_KEY = "honeycomb-map-quality";
+
+function storedLiteMode() {
+  try {
+    return localStorage.getItem(MAP_QUALITY_KEY) === "lite";
+  } catch {
+    return false;
+  }
+}
 
 function nightCamera(width: number) {
   return { pitch: width < 600 ? 43 : 57, bearing: -14 };
@@ -408,6 +418,7 @@ export function MapLibreMap({
   const liveCameraRef = useRef<maplibregl.CameraOptions | null>(null);
   const preferAngledRef = useRef(nightStreets);
   const [angledView, setAngledView] = useState(nightStreets);
+  const [liteMode, setLiteMode] = useState(() => nightStreets && storedLiteMode());
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
   const onMarkerClickRef = useRef(onMarkerClick);
   const onMapClickRef = useRef(onMapClick);
@@ -431,6 +442,7 @@ export function MapLibreMap({
       minZoom: 0,
       maxZoom: DETAILED_MAX_ZOOM,
       attributionControl: false,
+      pixelRatio: liteMode ? Math.min(window.devicePixelRatio, LITE_PIXEL_RATIO) : undefined,
       ...(nightStreets ? nightCamera(containerRef.current.clientWidth) : { pitch: 0, bearing: 0 }),
       dragRotate: false,
       pitchWithRotate: false,
@@ -480,6 +492,23 @@ export function MapLibreMap({
       userMarkerRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !nightStreets) return;
+
+    let resolution: MediaQueryList | undefined;
+    const syncPixelRatio = () => {
+      const ratio = window.devicePixelRatio;
+      map.setPixelRatio(liteMode ? Math.min(ratio, LITE_PIXEL_RATIO) : ratio);
+      resolution?.removeEventListener("change", syncPixelRatio);
+      resolution = window.matchMedia(`(resolution: ${ratio}dppx)`);
+      resolution.addEventListener("change", syncPixelRatio);
+    };
+
+    syncPixelRatio();
+    return () => resolution?.removeEventListener("change", syncPixelRatio);
+  }, [liteMode, nightStreets]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -736,6 +765,16 @@ export function MapLibreMap({
     map.flyTo({ center: userLocation, zoom: Math.max(map.getZoom(), 12), duration: 650 });
   };
 
+  const toggleLiteMode = () => {
+    const next = !liteMode;
+    setLiteMode(next);
+    try {
+      localStorage.setItem(MAP_QUALITY_KEY, next ? "lite" : "full");
+    } catch {
+      // The switch still works for the current map when storage is unavailable.
+    }
+  };
+
   return (
     <>
       <div ref={containerRef} className="absolute inset-0" />
@@ -760,6 +799,17 @@ export function MapLibreMap({
               <Navigation className="h-4 w-4" />
             </button>
           )}
+          <button
+            type="button"
+            className="map-view__quality"
+            aria-label="Lite map graphics"
+            aria-pressed={liteMode}
+            title="Switch between Full and Lite graphics"
+            onClick={toggleLiteMode}
+          >
+            <span aria-hidden="true" data-current={!liteMode}>Full</span>
+            <span aria-hidden="true" data-current={liteMode}>Lite</span>
+          </button>
         </nav>
       )}
     </>
