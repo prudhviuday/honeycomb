@@ -17,18 +17,29 @@ interface Props {
 }
 
 const NO_VENUES: MapFeature[] = [];
+const NO_HEAT: HeatmapPoint[] = [];
+const NO_SCANS: Scan[] = [];
+
+interface MapResult<T> {
+  key: string;
+  data: T;
+  failed: boolean;
+}
+
+function resolvedMapData<T>(result: PromiseSettledResult<T>, fallback: T, name: string): T {
+  if (result.status === 'fulfilled') return result.value;
+  console.warn(`[Map] ${name} failed to load:`, result.reason);
+  return fallback;
+}
 
 export function MapScreen({ onNavigate }: Props) {
   const { user } = useAuth();
   const { campaigns, activeCampaign } = useCampaign();
   const [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(activeCampaign);
-  const [features, setFeatures] = useState<MapFeature[]>([]);
-  const [activityScans, setActivityScans] = useState<Scan[]>([]);
-  const [generalHeatmap, setGeneralHeatmap] = useState<HeatmapPoint[]>([]);
-  const [campaignHeatmap, setCampaignHeatmap] = useState<HeatmapPoint[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState<MapFeature | null>(null);
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [venueResult, setVenueResult] = useState<MapResult<{ features: MapFeature[]; scans: Scan[] }>>();
+  const [generalHeatResult, setGeneralHeatResult] = useState<MapResult<HeatmapPoint[]>>();
+  const [campaignHeatResult, setCampaignHeatResult] = useState<MapResult<HeatmapPoint[]>>();
+  const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
   const [moviePickerOpen, setMoviePickerOpen] = useState(false);
   const [userLoc, setUserLoc] = useState<{ lng: number; lat: number } | null>(null);
   const [query, setQuery] = useState('');
@@ -40,62 +51,69 @@ export function MapScreen({ onNavigate }: Props) {
   const [heatControlsOpen, setHeatControlsOpen] = useState(false);
   const [demoPoints, setDemoPoints] = useState<HeatmapPoint[] | null>(null);
   const [demoCity, setDemoCity] = useState<DemoHeatmapCity>();
+  const campaignId = selectedCampaign?.id;
+  const userId = user?.id;
+  const generalKey = campaignId && userId ? `${userId}:${locationVersion}` : undefined;
+  const campaignKey = generalKey && `${campaignId}:${generalKey}`;
 
   useEffect(() => {
     if (activeCampaign && !selectedCampaign) setSelectedCampaign(activeCampaign);
   }, [activeCampaign, selectedCampaign]);
 
   useEffect(() => {
-    if (selectedCampaign && user) {
-      (async () => {
-        setLoading(true);
-        setSelected(null);
-        setPanelOpen(false);
-        try {
-          // Keep the map usable when one optional request (especially the
-          // heatmap RPC) fails. A single rejected request must not erase all
-          // venue markers and otherwise-successful map data.
-          const [
-            locationsResult,
-            sourcesResult,
-            scansResult,
-            generalPointsResult,
-            campaignPointsResult,
-          ] = await Promise.allSettled([
-            getLocations(selectedCampaign.id),
-            getInteractionSources(selectedCampaign.id),
-            getUserScans(selectedCampaign.id, user.id),
-            getLocationHeatmap(null),
-            getLocationHeatmap(selectedCampaign.id),
-          ]);
+    if (!campaignId || !userId || !campaignKey) return;
+    let current = true;
 
-          const locs = locationsResult.status === 'fulfilled' ? locationsResult.value : [];
-          const srcs = sourcesResult.status === 'fulfilled' ? sourcesResult.value : [];
-          const userScans = scansResult.status === 'fulfilled' ? scansResult.value : [];
-          const generalPoints = generalPointsResult.status === 'fulfilled' ? generalPointsResult.value : [];
-          const campaignPoints = campaignPointsResult.status === 'fulfilled' ? campaignPointsResult.value : [];
+    void Promise.allSettled([
+      getLocations(campaignId),
+      getInteractionSources(campaignId),
+      getUserScans(campaignId, userId),
+    ]).then(([locations, sources, scans]) => {
+      if (!current) return;
+      const userScans = resolvedMapData(scans, NO_SCANS, 'User scans');
+      setVenueResult({
+        key: campaignKey,
+        data: {
+          features: buildMapFeatures(
+            resolvedMapData(locations, [], 'Locations'),
+            resolvedMapData(sources, [], 'Interaction sources'),
+            userScans,
+          ),
+          scans: userScans,
+        },
+        failed: locations.status === 'rejected',
+      });
+    }).catch((error: unknown) => {
+      if (!current) return;
+      console.error('[Map] Failed to prepare campaign locations:', error);
+      setVenueResult({ key: campaignKey, data: { features: NO_VENUES, scans: NO_SCANS }, failed: true });
+    });
 
-          if (locationsResult.status === 'rejected') console.warn('[Map] Locations failed to load:', locationsResult.reason);
-          if (sourcesResult.status === 'rejected') console.warn('[Map] Interaction sources failed to load:', sourcesResult.reason);
-          if (scansResult.status === 'rejected') console.warn('[Map] User scans failed to load:', scansResult.reason);
-          if (generalPointsResult.status === 'rejected') console.warn('[Map] General heatmap failed to load:', generalPointsResult.reason);
-          if (campaignPointsResult.status === 'rejected') console.warn('[Map] Campaign heatmap failed to load:', campaignPointsResult.reason);
+    void getLocationHeatmap(campaignId).then(
+      (data) => { if (current) setCampaignHeatResult({ key: campaignKey, data, failed: false }); },
+      (error) => {
+        if (!current) return;
+        console.warn('[Map] Campaign heatmap failed to load:', error);
+        setCampaignHeatResult({ key: campaignKey, data: NO_HEAT, failed: true });
+      },
+    );
 
-          setActivityScans(userScans);
-          setGeneralHeatmap(generalPoints);
-          setCampaignHeatmap(campaignPoints);
-          setFeatures(buildMapFeatures(locs, srcs, userScans));
-        } catch (error) {
-          console.error('[Map] Failed to prepare map data:', error);
-          setFeatures([]);
-        } finally {
-          setLoading(false);
-        }
-      })();
-    } else {
-      setLoading(false);
-    }
-  }, [selectedCampaign, user, locationVersion]);
+    return () => { current = false; };
+  }, [campaignId, userId, campaignKey]);
+
+  useEffect(() => {
+    if (!generalKey) return;
+    let current = true;
+    void getLocationHeatmap(null).then(
+      (data) => { if (current) setGeneralHeatResult({ key: generalKey, data, failed: false }); },
+      (error) => {
+        if (!current) return;
+        console.warn('[Map] General heatmap failed to load:', error);
+        setGeneralHeatResult({ key: generalKey, data: NO_HEAT, failed: true });
+      },
+    );
+    return () => { current = false; };
+  }, [generalKey]);
 
   useEffect(() => {
     const handleLocationUpdated = () => setLocationVersion((value) => value + 1);
@@ -115,6 +133,16 @@ export function MapScreen({ onNavigate }: Props) {
     }
   }, []);
 
+  const venues = venueResult?.key === campaignKey ? venueResult : undefined;
+  const general = generalHeatResult?.key === generalKey ? generalHeatResult : undefined;
+  const campaignHeat = campaignHeatResult?.key === campaignKey ? campaignHeatResult : undefined;
+  const features = venues?.data.features ?? NO_VENUES;
+  const activityScans = venues?.data.scans ?? NO_SCANS;
+  const generalHeatmap = general?.data ?? NO_HEAT;
+  const campaignHeatmap = campaignHeat?.data ?? NO_HEAT;
+  const loadingVenues = Boolean(campaignKey && !venues);
+  const loadingHeat = Boolean(campaignKey && (!general || !campaignHeat));
+  const selected = features.find((feature) => feature.id === selectedVenueId);
   const scannedCount = features.filter((f) => f.isScanned).length;
   const nearbyCount = userLoc
     ? features.filter((f) => calculateDistance(userLoc.lat, userLoc.lng, f.location.latitude, f.location.longitude) < 5 && !f.isScanned).length
@@ -133,11 +161,8 @@ export function MapScreen({ onNavigate }: Props) {
     });
   }, [campaigns]);
 
-  const handleMarkerClick = (feature: MapFeature) => {
-    setSelected(feature);
-    setPanelOpen(true);
-  };
-  const handleMapClick = () => setPanelOpen(false);
+  const handleMarkerClick = (feature: MapFeature) => setSelectedVenueId(feature.id);
+  const handleMapClick = () => setSelectedVenueId(null);
   const addDemoLocations = () => {
     setDemoPoints((current) => {
       const existing = current ?? [];
@@ -149,14 +174,6 @@ export function MapScreen({ onNavigate }: Props) {
       setHeatControlsOpen(false);
     }
   };
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center p-6">
-        <div className="w-6 h-6 border-2 border-gold border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
-  }
 
   const firstVenue = features[0]?.location;
   const campaignCenter = firstVenue && { lng: firstVenue.longitude, lat: firstVenue.latitude };
@@ -170,6 +187,7 @@ export function MapScreen({ onNavigate }: Props) {
       <div className="map-view__canvas absolute inset-0">
         <MapLibreMap
           nightStreets
+          campaignId={campaignId}
           campaignCenter={campaignCenter}
           demoHeatmap={demoPoints !== null}
           demoCity={demoCity}
@@ -243,6 +261,7 @@ export function MapScreen({ onNavigate }: Props) {
                     type="button"
                     onClick={() => {
                       setSelectedCampaign(campaign);
+                      setSelectedVenueId(null);
                       setMoviePickerOpen(false);
                       setQuery('');
                     }}
@@ -280,7 +299,9 @@ export function MapScreen({ onNavigate }: Props) {
               <X className="w-4 h-4" />
             </button>
           ) : (
-            <span className="text-[10px] text-text-muted px-2 whitespace-nowrap">{scannedCount}/{features.length} explored</span>
+            <span className="text-[10px] text-text-muted px-2 whitespace-nowrap">
+              {loadingVenues ? 'Loading locations…' : `${scannedCount}/${features.length} explored`}
+            </span>
           )}
         </div>
 
@@ -289,7 +310,7 @@ export function MapScreen({ onNavigate }: Props) {
 
         <div className="pointer-events-auto">
           <div className="flex justify-between items-center gap-2">
-            {(demoPoints || !hasLiveHeat) && (
+            {(demoPoints || (!loadingHeat && !hasLiveHeat)) && (
               <button
                 type="button"
                 className="rounded-full bg-pink-950/95 border border-pink-400/35 px-3 py-2 text-[11px] font-semibold text-pink-100 shadow-lg shadow-black/30"
@@ -398,7 +419,7 @@ export function MapScreen({ onNavigate }: Props) {
         </div>
       </div>
 
-      {!demoPoints && !panelOpen && nearbyCount > 0 && (
+      {!demoPoints && !selected && nearbyCount > 0 && (
         <div className="map-view__nearby absolute top-28 left-4 right-4 z-10 pointer-events-none">
           <div className="glass rounded-[10px] px-3 py-2 flex items-center gap-2 animate-fade-in">
             <Target className="w-3.5 h-3.5 text-gold flex-shrink-0" />
@@ -407,7 +428,7 @@ export function MapScreen({ onNavigate }: Props) {
         </div>
       )}
 
-      {!panelOpen && (
+      {!selected && (
         <div className="map-view__legend absolute bottom-24 left-4 right-4 z-10 pointer-events-none">
           {demoPoints ? (
             <div className="glass-strong rounded-[12px] px-4 py-3">
@@ -419,10 +440,13 @@ export function MapScreen({ onNavigate }: Props) {
           ) : (
           <div className="glass-strong rounded-[12px] px-4 py-3 flex items-center justify-between pointer-events-auto">
             <div>
-              <p className="text-[10px] text-text-muted uppercase tracking-wide">{features.length} locations</p>
-              <p className="text-sm text-text-primary font-medium">{scannedCount} explored</p>
-              <p className="mt-0.5 text-[10px] text-pink-200">
-                {hasLiveHeat ? 'Bright areas show nearby campaign activity' : 'No recent activity for the heatmap'}
+              <p className="text-[10px] text-text-muted uppercase tracking-wide" role="status">
+                {loadingVenues ? 'Loading campaign locations…' : venues?.failed ? 'Locations unavailable' : `${features.length} locations`}
+              </p>
+              {!loadingVenues && !venues?.failed && <p className="text-sm text-text-primary font-medium">{scannedCount} explored</p>}
+              <p className="mt-0.5 text-[10px] text-pink-200" role="status">
+                {hasLiveHeat ? 'Bright areas show nearby campaign activity' : loadingHeat ? 'Loading activity heat…'
+                  : general?.failed || campaignHeat?.failed ? 'Activity heat unavailable' : 'No recent activity for the heatmap'}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -434,8 +458,8 @@ export function MapScreen({ onNavigate }: Props) {
         </div>
       )}
 
-      {panelOpen && selected && (
-        <div className="map-view__details fixed inset-0 z-50 max-w-lg mx-auto" onClick={() => setPanelOpen(false)}>
+      {selected && (
+        <div className="map-view__details fixed inset-0 z-50 max-w-lg mx-auto" onClick={handleMapClick}>
           <div className="absolute inset-0 bg-black/40 animate-fade-in" />
           <div className="map-view__place absolute bottom-0 left-0 right-0 bg-bg-secondary rounded-t-[16px] hairline-t animate-slide-up max-h-[72%] overflow-y-auto no-scrollbar" onClick={(e) => e.stopPropagation()}>
             <div className="sticky top-0 bg-bg-secondary pt-3 pb-2 z-10"><div className="w-10 h-1 bg-white/15 rounded-full mx-auto" /></div>
@@ -447,7 +471,7 @@ export function MapScreen({ onNavigate }: Props) {
                   <p className="text-xs text-text-muted mt-1">{selected.location.address}</p>
                   {selected.location.description && <p className="text-sm text-text-muted mt-2">{selected.location.description}</p>}
                 </div>
-                <button onClick={() => setPanelOpen(false)} aria-label="Close location details" className="text-text-subtle hover:text-text-primary mt-1"><X className="w-5 h-5" /></button>
+                <button onClick={handleMapClick} aria-label="Close location details" className="text-text-subtle hover:text-text-primary mt-1"><X className="w-5 h-5" /></button>
               </div>
               {selectedDist !== null && <div className="flex items-center gap-2 mb-4 text-text-subtle"><Navigation className="w-3.5 h-3.5" /><span className="text-[11px]">{formatDistance(selectedDist)}</span></div>}
               <div className="mb-5">
@@ -477,7 +501,7 @@ export function MapScreen({ onNavigate }: Props) {
                   })}
                 </div>
               )}
-              <button onClick={() => { setPanelOpen(false); onNavigate?.('scanner'); }} className="w-full py-3.5 bg-accent text-white font-semibold text-sm rounded-[10px] active:scale-[0.98] transition-transform flex items-center justify-center gap-2">Scan Here<ScanLine className="w-4 h-4" /></button>
+              <button onClick={() => { handleMapClick(); onNavigate?.('scanner'); }} className="w-full py-3.5 bg-accent text-white font-semibold text-sm rounded-[10px] active:scale-[0.98] transition-transform flex items-center justify-center gap-2">Scan Here<ScanLine className="w-4 h-4" /></button>
             </div>
           </div>
         </div>

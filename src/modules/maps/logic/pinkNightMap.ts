@@ -153,6 +153,10 @@ export function setPinkStreetIntensity(map: MapLibreMap, scale: number, falloff:
 
 export function trackPinkStreets(map: MapLibreMap, points: HeatmapPoint[]) {
   const cells = groupStreetActivity(points);
+  if (!cells.size) {
+    map.getSource<GeoJSONSource>(STREET_SOURCE)?.setData(EMPTY_STREETS);
+    return;
+  }
   // Keep coverage snapshots local to this set of activity points. Changing
   // campaign data or leaving Full mode discards them with the tracker.
   const cache = new Map<string, { tiles: Set<string>; network: ReturnType<typeof buildGlowingStreets> }>();
@@ -172,7 +176,7 @@ export function trackPinkStreets(map: MapLibreMap, points: HeatmapPoint[]) {
     const margin = 0.012;
     const centerLongitude = bounds.getCenter().lng;
     const basemap = map.getSource<VectorTileSource>(BASE_SOURCE);
-    const roadsAvailable = cells.size && map.getZoom() >= PINK_MIN_ZOOM && basemap &&
+    const roadsAvailable = map.getZoom() >= PINK_MIN_ZOOM && basemap &&
       points.some(({ longitude, latitude }) => {
         const wrappedLongitude = longitude + 360 * Math.round((centerLongitude - longitude) / 360);
         return wrappedLongitude >= bounds.getWest() - margin && wrappedLongitude <= bounds.getEast() + margin &&

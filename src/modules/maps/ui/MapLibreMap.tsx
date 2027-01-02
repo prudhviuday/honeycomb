@@ -30,6 +30,7 @@ interface Props {
   onMapClick: () => void;
   fitActivity?: boolean;
   nightStreets?: boolean;
+  campaignId?: string;
   campaignCenter?: { lng: number; lat: number };
   demoHeatmap?: boolean;
   demoCity?: DemoHeatmapCity;
@@ -405,6 +406,7 @@ export function MapLibreMap({
   onMapClick,
   fitActivity = false,
   nightStreets = false,
+  campaignId,
   campaignCenter,
   demoHeatmap = false,
   demoCity,
@@ -426,6 +428,9 @@ export function MapLibreMap({
   const onMapClickRef = useRef(onMapClick);
   const activityScansRef = useRef(activityScans);
   const hasInitializedLocationRef = useRef(false);
+  const campaignCameraRef = useRef({ interacted: false, focused: false });
+  const campaignLng = campaignCenter?.lng;
+  const campaignLat = campaignCenter?.lat;
   const demoBatchCount = demoHeatmap ? Math.max(1, generalHeatmap.length / demoLocationsPerBatch) : 0;
 
   activityScansRef.current = activityScans;
@@ -463,6 +468,9 @@ export function MapLibreMap({
       "bottom-right",
     );
     map.on("click", () => onMapClickRef.current());
+    map.on("movestart", (event) => {
+      if (event.originalEvent) campaignCameraRef.current.interacted = true;
+    });
     mapRef.current = map;
 
     const addActivityLayers = () => {
@@ -494,6 +502,10 @@ export function MapLibreMap({
       userMarkerRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    campaignCameraRef.current = { interacted: false, focused: false };
+  }, [campaignId]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -666,6 +678,7 @@ export function MapLibreMap({
           feature.category,
           feature.isScanned,
           () => {
+            campaignCameraRef.current.interacted = true;
             onMarkerClickRef.current(feature);
             map.easeTo({
               center: [feature.location.longitude, feature.location.latitude],
@@ -705,7 +718,7 @@ export function MapLibreMap({
     if (!map || !userLocation || campaignCenter || demoHeatmap || hasInitializedLocationRef.current) return;
 
     const centerOnUser = () => {
-      if (hasInitializedLocationRef.current) return;
+      if (hasInitializedLocationRef.current || (nightStreets && campaignCameraRef.current.interacted)) return;
       hasInitializedLocationRef.current = true;
       map.flyTo({
         center: [userLocation.lng, userLocation.lat],
@@ -722,7 +735,23 @@ export function MapLibreMap({
     return () => {
       map.off("load", centerOnUser);
     };
-  }, [userLocation, campaignCenter, demoHeatmap]);
+  }, [userLocation, campaignCenter, demoHeatmap, nightStreets]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !campaignId || campaignLng === undefined || campaignLat === undefined || demoHeatmap) return;
+
+    const focusVenue = () => {
+      const camera = campaignCameraRef.current;
+      if (camera.interacted || camera.focused) return;
+      camera.focused = true;
+      map.easeTo({ center: [campaignLng, campaignLat], duration: 400 });
+    };
+
+    if (map.getSource(GENERAL_HEAT_SOURCE)) focusVenue();
+    else map.once("load", focusVenue);
+    return () => { map.off("load", focusVenue); };
+  }, [campaignId, campaignLng, campaignLat, demoHeatmap]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -773,6 +802,7 @@ export function MapLibreMap({
   const toggleAngle = () => {
     const map = mapRef.current;
     if (!map) return;
+    campaignCameraRef.current.interacted = true;
     const useAngle = map.getPitch() < 1;
     preferAngledRef.current = useAngle;
     map.easeTo({ ...(useAngle ? nightCamera(map.getContainer().clientWidth, liteMode) : { pitch: 0, bearing: 0 }), duration: 500 });
@@ -781,7 +811,15 @@ export function MapLibreMap({
   const centerOnLocation = () => {
     const map = mapRef.current;
     if (!map || !userLocation) return;
+    campaignCameraRef.current.interacted = true;
     map.flyTo({ center: userLocation, zoom: Math.max(map.getZoom(), 12), duration: 650 });
+  };
+
+  const zoomMap = (step: number) => {
+    const map = mapRef.current;
+    if (!map) return;
+    campaignCameraRef.current.interacted = true;
+    map.zoomTo(map.getZoom() + step);
   };
 
   const toggleLiteMode = () => {
@@ -804,10 +842,10 @@ export function MapLibreMap({
       <div ref={containerRef} className="absolute inset-0" />
       {nightStreets && (
         <nav className="map-view__tools" aria-label="Map view controls">
-          <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => mapRef.current?.zoomIn()}>
+          <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => zoomMap(1)}>
             <Plus className="h-4 w-4" />
           </button>
-          <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => mapRef.current?.zoomOut()}>
+          <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => zoomMap(-1)}>
             <Minus className="h-4 w-4" />
           </button>
           <button

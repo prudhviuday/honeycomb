@@ -101,11 +101,10 @@ test('street highlights reuse settled coverage and refresh on tile or activity c
   tileLoaded('a');
   assert.equal(queries, 3);
   stop();
-  const stopAfterCampaignChange = trackPinkStreets(map, []);
+  trackPinkStreets(map, []);
   flush();
   assert.equal(queries, 3);
   assert.equal(updates.at(-1).features.length, 0);
-  stopAfterCampaignChange();
   assert.equal(listeners.size, 0);
 });
 
